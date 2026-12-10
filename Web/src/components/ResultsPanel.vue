@@ -1,0 +1,48 @@
+<template>
+  <section class="panel">
+    <div class="panel-heading">
+      <div><h2>{{title}}</h2><p v-if="subtitle" class="snapshot">{{subtitle}}</p></div>
+      <div class="actions">
+        <span class="snapshot count">{{total}} {{unit}}</span>
+        <!-- 给各页面留出放操作按钮的位置，例如确认核对和标准设置。 -->
+        <slot name="actions"/>
+      </div>
+    </div>
+    <p v-if="note" class="subsidy-note">{{note}}</p>
+    <!-- 没有数据且已经显示说明时，隐藏空表格。分页事件继续传回页面组件。 -->
+    <result-table v-if="rows.length || !note" :columns="columns" :rows="rows" :title="title"/>
+    <page-bar :total="total" :page="page" :size="size" :busy="busy" @page="$emit('page', $event)" @size="$emit('size', $event)"/>
+  </section>
+</template>
+
+<script>
+import ResultTable from './ResultTable.vue'
+import PageBar from './PageBar.vue'
+
+export default {
+  // 结果区注册的表格和分页组件。
+  components: { ResultTable, PageBar },
+  props: {
+    // 结果卡片标题。
+    title: String,
+    // 标题下方的小字，例如归属月份。
+    subtitle: String,
+    // 暂无数据或加载时的提示。
+    note: String,
+    // 传给表格的列配置。
+    columns: Array,
+    // 传给表格的当前页数据。
+    rows: Array,
+    // 筛选后的总条数。
+    total: Number,
+    // 当前页码。
+    page: Number,
+    // 每页显示的条数。
+    size: Number,
+    // 总条数旁的单位，默认「笔」。
+    unit: { type: String, default: '笔' },
+    // 是否正在请求数据，用来控制分页按钮。
+    busy: Boolean
+  }
+}
+</script>
