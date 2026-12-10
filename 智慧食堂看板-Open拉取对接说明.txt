@@ -1,0 +1,65 @@
+智慧食堂看板 Open 拉取对接说明
+
+适用范围
+
+• 以当前 CanteenDashboardNext 项目为准。A 网使用 .NET 6、EF Core 6 和 SQL Server。B 网标准接口按腾云 Core 5.92.4 核对，设备状态使用 B 网提供的看板专用接口。
+• 管理者在 A 网看板点「同步数据」，勾选消费订单、退款记录、充值记录、人员资料、钱包余额或设备状态。A 网后端调用 B 网 Open，成功的数据写入本地 SQL Server，页面查询和消费汇总都在 A 网完成。当前同步由页面手动触发。
+• 前端只调用 A 网的业务 POST 接口。仓库的 Vue 2.6 页面用于演示和联调，正式前端的 20 个接口及 JSON 参数见项目内《接口对接文档.md》。同步入口为 POST /api/dashboard/sync/run-selected-modules，JSON 请求体为模块编号数组，例如 ["customers","balances"]。结果按模块返回，需逐项检查 success。
+
+B 网接口和落库映射
+
+当前使用的 B 网路径均为 POST，业务参数放在签名请求的 content 中。A 网后端从 appsettings.Local.json 或部署配置读取 Open:BaseUrl、Open:AppId、Open:Secret，支持 HTTP 和 HTTPS。通用成功业务码为 10000。列表默认每页拉取 200 条，时间窗口按北京时间传 yyyy-MM-dd HH:mm:ss。
+
+1. 消费订单 orders · POST /leopen/order/flow/query
+   传 startPayDateTime、endPayDateTime、pageNum、pageSize，并固定 payState 为 3。读取 data.count 和 data.orderInfoList，按 ordId 写入 CANTEEN_ORDER。
+   字段包含人员、组织、食堂、档口、餐别、payTime、orderDate、ordType、payState、totalAmount、realAmount、refundTotalAmount 和 detailList。食堂和档口用订单返回的值，字段缺失时留空。ordType 为 2 的订单属于超市，参与消费查询和汇总。
+   菜品数组 detailList 由 A 网整理成页面展示的文本，例如“小笼包*2,苹果*1盒”，直接保存在订单表。称重菜品显示克，其他商品用 unitName。增量回包未带明细时保留订单已有的展示文本。
+
+2. 退款记录 refunds · POST /leopen/order/flow/refund/query
+   传 startPayDateTime、endPayDateTime、pageNum、pageSize，读取 data.count 和 data.refundOrdInfoList。按 refundOrdId 写入 CANTEEN_REFUND，保存 ordId、custId、custName、custNum、applyTime 和 realAmount。
+   A 网对本窗口涉及的原订单号去重，然后调用 POST /leopen/order/detail/query，content 传 orderId，将补查得到的原订单也保存到 CANTEEN_ORDER。退款通过 ordId 关联原订单，取得食堂、档口和原菜品。
+
+3. 充值记录 recharges · POST /leopen/account/flow/query
+   传 startDateTime、endDateTime、pageNum、pageSize，读取 data.count 和 data.recordList。按 rechargeId 写入 CANTEEN_RECHARGE。
+   展示成功入账的记录（rechargeState 为 2）。tradeType 为 1 表示个人充值，对应个人钱包，为 2 表示餐补到账，对应补贴钱包。tradeTime 是入账时间，amount 是实际入账金额，单位为分。管理者和个人看板共用该批入库数据。
+
+4. 人员资料 customers · POST /leopen/customer/query
+   首次全量分页拉取，content 只带分页参数。后续额外传 startDateTime、endDateTime，通过更新时间拉取人员变更。读取 data.count 和 data.customerList，按 custId 写入 CANTEEN_CUSTOMER。
+   保存 custId（SQL Server bigint）、custThirdId、custNum、custName、组织、人员类别、人员状态、账户状态和 Open 返回的单张卡资料。uptime 记录人员档案更新时间。人员资料更新时保留已有的钱包余额。
+
+5. 钱包余额 balances · POST /leopen/account/balance/query/page
+   首次拉余额前先成功同步人员，可同时勾选两项。A 网按本地正常且未删除的人员（custState 为 1）每批最多 200 个组装 custIds，在每批请求内分页拉取，读取 data.count 和 data.recordList。
+   按 custId 回写 CANTEEN_CUSTOMER 的 walletBal、subsidyBal、redEnvelope 和账户状态。walletBal 是个人钱包，subsidyBal 是补贴钱包，金额单位为分。未返回余额的人员，其余额写为空。每次按人员名单刷新余额快照。
+
+6. 设备状态 devices · POST /leopen/dashboard/device-status/query
+   传 pageNum、pageSize，读取 data.sampledAt、data.devices.total 和 data.devices.records。全部分页成功后按 deviceId 更新 CANTEEN_DEVICE。
+   每条设备记录读取 deviceId、deviceNum、deviceName、deviceType、onlineState、canteens 和 stalls。canteens 中取 canteenId、canteenName，stalls 中取 stallId、stallName。每个位置数组恰好返回一项才取值，否则相应列留空。超市设备以超市名称作为所属食堂，档口留空。
+   设备页分别展示所属食堂和档口。采集时间在最近两小时内，且 onlineState 为 1 或 2 时显示「在线」或「离线」，其余显示「状态未知」。设备页食堂下拉从本地设备记录提取，B 网部署环境需提供上述设备接口。
+
+同步进度和本地数据库
+
+• 消费订单、退款和充值首次默认从当前月份往前推三个月的月初开始，可配置 Open:HistoryStart 为 yyyy-MM-dd。每次手动同步确定一个截止时间，交易按最长 7 天的窗口拉取，每个窗口成功后保存进度。下次从上一次成功截止时间往前重叠两分钟开始，按业务主键更新。本轮遇到失败时保留已经成功的窗口进度。
+• 人员首次全量，之后从上次成功截止时间往前重叠两分钟拉取变化。钱包按正常人员分批刷新，设备按全量快照刷新。全量人员或设备列表中缺失的既有记录按软删除处理。各模块维护自己的进度，单个模块失败时可单独重试。
+• CANTEEN_SYNC_STATE 按 Dataset 记录首次覆盖起点 CoveredFrom、成功截止时间 Cutoff、最近成功和尝试时间、错误信息，看板的本地入库时间取最近一次成功入库时间。
+• 本地有 8 张业务表。CANTEEN_CUSTOMER、CANTEEN_DEVICE、CANTEEN_ORDER、CANTEEN_REFUND、CANTEEN_RECHARGE 分别保存人员及钱包、设备、订单、退款和充值。CANTEEN_SUBSIDY_RATE、CANTEEN_SUBSIDY_HISTORY 保存当前日标准和确认后的核对结果，CANTEEN_SYNC_STATE 保存同步状态。主键沿用各业务 ID，历史表用 Month 和 custId 作为联合主键。食堂和档口信息随订单及设备记录保存，菜品文本随订单保存。完整表结构见项目内《CanteenDashboardNext_建表.sql》。
+
+看板查询和展示口径
+
+• 管理者消费汇总在 A 网统计。消费金额按 payTime 加总订单实付金额，消费次数按订单数统计，退款金额按退款申请时间 applyTime 加总。每日消费按支付日统计，地点汇总按食堂和档口分组。
+• 管理者和个人的消费明细一张订单一行，直接展示原菜品明细、订单金额、实付金额和累计退款金额。累计退款金额取订单自身退款合计与关联退款记录实退额之和的较大值。管理者消费汇总和消费明细的食堂下拉取所选日期内的订单，个人的食堂下拉只取所选人员同一日期范围内的订单，超市可作为独立地点筛选。
+• 管理者消费和充值列表通过 custId 关联人员资料。姓名、工号、人员类别和组织分别展示。个人看板先选人员，再查该人员的两个钱包余额、消费明细和充值明细。金额在库内以分存储，页面展示时换算为元。
+
+餐补上卡核对
+
+• 核对页按北京时间取上月，按人员（姓名或工号）和组织筛选。补贴归属月份与就餐统计月份一致。例如 2026-12 核对 2026-11 的就餐记录和 2026-11 归属的餐补金额。
+• 以在用人员为基础名单，排除内置游客。有效食堂订单按 custId 和订单就餐日期去重，一天多餐计 1 天，没订单计 0 天，超市订单不计入。考勤尚未接入，请假天数留空，计算时按 0 天处理。应上卡金额为 max(0, 就餐天数 - 请假天数) × 日标准。
+• A 网按人员类别 psnType 维护当前日标准。订单同步范围覆盖上月后，可确认并保存上月全体参与人员的核对结果。保存当时的姓名、工号、组织、类别、就餐天数、请假天数、日标准、金额和确认时间。历史查询读取已确认的结果。
+
+餐补发放（预留，本期暂不实现）
+
+• 本期 A 网只计算、确认和查询餐补核对结果。实际发放功能留待后续实现，确认核对仅保存本地结果。
+• 标准腾云 Core 5.92.4 已有单笔发放能力。A 网后端可通过 POST /leopen/account/charge 逐人充值到补贴钱包。Open 签名请求的 content 传 custId、accType（固定 2）、rechargeAmount（应发金额，整数分）和 thirdRechargeNum（第三方充值订单号）。remark 和 validateDay 可选。交易渠道和支付方式由 B 网按补贴充值类型写入。
+• 发放单号按「custId-yyMMdd」生成，例如 888322-261210 表示人员 888322 在 2026-12-10 的发放单。日期取首次发放时确定的日期，按同一人员同一日期一笔发放设计。A 网按补贴归属月份和人员保存首次分配的单号。例如 2026-12-10 发放 2026-11 餐补，单号日期用 261210，补贴归属月份仍为 2026-11。
+• POST /leopen/account/charge 的 content 示例（30 元）：
+  {"custId":888322,"accType":2,"rechargeAmount":3000,"thirdRechargeNum":"888322-261210"}
+• B 网已有该单号时返回 50015。发放请求超时或结果未知时，用原 thirdRechargeNum 调 POST /leopen/account/detail/query 查询充值结果。确认未到账且需要重试时仍用原单号，跨天重试也沿用首次生成的单号。
