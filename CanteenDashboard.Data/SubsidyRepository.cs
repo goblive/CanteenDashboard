@@ -80,7 +80,7 @@ public class SubsidyRepository
     }
 
     // 读取这个月份最新的确认时间。还没有确认记录时返回空值。
-    public DateTime? LastConfirmation(string month)
+    public DateTime? LastConfirmedAt(string month)
     {
         var dates = from row in ConfirmedHistory(month)
                     select (DateTime?)row.ConfirmedAt;
@@ -126,9 +126,9 @@ public class SubsidyRepository
 
     // 返回仍按当前数据计算的餐补预览页。
     public PageResult<SubsidyRow> Preview(DateTime month, string? keyword, string? orgId,
-        int page, int size)
+        int pageIndex, int pageSize)
     {
-        return Filter(PreviewQuery(month), keyword, orgId).ReadPage(page, size);
+        return Filter(PreviewQuery(month), keyword, orgId).ReadPage(pageIndex, pageSize);
     }
 
     // 读取本月预览的全部人员，确认时使用完整名单。
@@ -139,7 +139,7 @@ public class SubsidyRepository
 
     // 查询已保存的餐补历史，使用确认时记录的人员信息、标准和金额。
     public PageResult<SubsidyRow> History(string month, string? keyword, string? orgId,
-        int page, int size)
+        int pageIndex, int pageSize)
     {
         var query = from row in ConfirmedHistory(month)
                     select new SubsidyRow
@@ -149,7 +149,7 @@ public class SubsidyRepository
                         OrgFullName = row.OrgFullName, MealDays = row.MealDays, LeaveDays = row.LeaveDays,
                         Rate = row.Rate, Amount = row.Amount
                     };
-        return Filter(query, keyword, orgId).ReadPage(page, size);
+        return Filter(query, keyword, orgId).ReadPage(pageIndex, pageSize);
     }
 
     // 从所选月的历史记录中提取组织下拉选项。

@@ -17,11 +17,12 @@ public record PersonOption([property: JsonNumberHandling(JsonNumberHandling.Writ
     string? CustName, string? CustNum, string? OrgFullName);
 // 两个钱包的余额。WalletBal 是个人钱包，SubsidyBal 是补贴钱包。单位为分，空值表示暂无数据。
 public record WalletView(long? WalletBal, long? SubsidyBal);
-// 每日消费统计。Day 是支付日期，Spent 是这一天的消费金额，单位为分。
-public record DailyAmount(DateTime Day, long Spent);
+// 每日消费统计。PayDate 是支付日期，RealAmount 是当日实付金额，单位为分。
+public record DailyAmount(DateTime PayDate, long RealAmount);
 // 食堂和档口的分组统计。CanteenId 和 ShopstallId 用来分组，档口编号为空时用 StallKey 保存的档口名称区分。
-// CanteenName 和 ShopstallName 用于显示。Amount 是消费或退款分组中的金额，单位为分。Count 是消费订单笔数。
-public record PlaceTotal(string? CanteenId, string? ShopstallId, string? StallKey, string? CanteenName, string? ShopstallName, long Amount, int Count);
+// CanteenName 和 ShopstallName 用于显示。RealAmount 和 RefundAmount 分别是实付、实退合计，单位为分。OrderCount 是消费订单笔数。
+public record PlaceTotal(string? CanteenId, string? ShopstallId, string? StallKey, string? CanteenName,
+    string? ShopstallName, long RealAmount, long RefundAmount, int OrderCount);
 
 // 消费明细的一行。金额单位为分，一张订单对应一行。
 public class OrderRow
@@ -51,25 +52,25 @@ public class OrderRow
     // 实付金额，单位为分。
     public long RealAmount { get; set; }
     // 合并退款记录后显示的累计退款金额，单位为分。
-    public long RefundTotalAmount { get; set; }
+    public long RefundAmount { get; set; }
 }
 
 // 充值列表的一行。TradeTime 是入账时间，CustName 和 CustNum 是姓名和工号，PsnTypeName 与 OrgFullName 来自人员和组织信息。
 // TradeType 用来区分个人充值和餐补到账。Amount 是本笔入账金额，单位为分。
 public record RechargeRow(DateTime TradeTime, string? CustName, string? CustNum, string? PsnTypeName, string? OrgFullName, int TradeType, long Amount);
-// 设备列表的一行。DeviceName 和 DeviceNum 用于显示设备名称和编号，CanteenName 与 StallName 表示所属地点。
+// 设备列表的一行。DeviceName 和 DeviceNum 用于显示设备名称和编号，CanteenName 与 ShopstallName 表示所属地点。
 // CommunicationStatus 是根据采集时效计算出的通讯状态，SampledAt 是采集时间。
-public record DeviceRow(string? DeviceName, string? DeviceNum, string? CanteenName, string? StallName, string CommunicationStatus, DateTime? SampledAt);
+public record DeviceRow(string? DeviceName, string? DeviceNum, string? CanteenName, string? ShopstallName, string CommunicationStatus, DateTime? SampledAt);
 
 public static class Pagination
 {
     // 执行分页查询。调用前应先指定排序，以便每次翻页使用一致的顺序。
-    public static PageResult<T> ReadPage<T>(this IQueryable<T> query, int page, int size)
+    public static PageResult<T> ReadPage<T>(this IQueryable<T> query, int pageIndex, int pageSize)
     {
         // 先统计筛选后的总条数，前端用它计算总页数。
         var total = query.Count();
         // 例如第 2 页每页 20 条，先跳过 20 条，再读取 20 条。
-        var rows = query.Skip((page - 1) * size).Take(size).ToList();
-        return new PageResult<T>(page, size, total, rows);
+        var rows = query.Skip((pageIndex - 1) * pageSize).Take(pageSize).ToList();
+        return new PageResult<T>(pageIndex, pageSize, total, rows);
     }
 }

@@ -7,14 +7,14 @@
         <!-- 复选框的值是模块 ID，选中的 ID 收集到 selected 数组。 -->
         <fieldset class="sync-modules" :disabled="busy">
           <legend>勾选要同步的模块</legend>
-          <label v-for="module in modules" :key="module.id">
-            <input type="checkbox" v-model="selected" :value="module.id">{{module.name}}
+          <label v-for="module in modules" :key="module.dataset">
+            <input type="checkbox" v-model="selected" :value="module.dataset">{{module.name}}
           </label>
         </fieldset>
         <p v-if="busy" role="status" class="snapshot">正在同步所选模块…</p>
         <p v-if="error" class="error" role="alert">{{error}}</p>
         <ul v-if="results.length" class="sync-results" aria-label="同步结果" aria-live="polite">
-          <li v-for="result in results" :key="result.id" :class="result.success?'success':'error'">
+          <li v-for="result in results" :key="result.dataset" :class="result.success?'success':'error'">
             {{result.name}} · {{result.success?'已同步':result.message}}
           </li>
         </ul>

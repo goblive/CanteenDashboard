@@ -3,7 +3,7 @@
     <div class="panel-heading">
       <div><h2>{{title}}</h2><p v-if="subtitle" class="snapshot">{{subtitle}}</p></div>
       <div class="actions">
-        <span class="snapshot count">{{total}} {{unit}}</span>
+        <span class="snapshot count">{{totalNum}} {{unit}}</span>
         <!-- 给各页面留出放操作按钮的位置，例如确认核对和标准设置。 -->
         <slot name="actions"/>
       </div>
@@ -11,7 +11,7 @@
     <p v-if="note" class="subsidy-note">{{note}}</p>
     <!-- 没有数据且已经显示说明时，隐藏空表格。分页事件继续传回页面组件。 -->
     <result-table v-if="rows.length || !note" :columns="columns" :rows="rows" :title="title"/>
-    <page-bar :total="total" :page="page" :size="size" :busy="busy" @page="$emit('page', $event)" @size="$emit('size', $event)"/>
+    <page-bar :total-num="totalNum" :page-index="pageIndex" :page-size="pageSize" :busy="busy" @page-index="$emit('page-index', $event)" @page-size="$emit('page-size', $event)"/>
   </section>
 </template>
 
@@ -34,11 +34,11 @@ export default {
     // 传给表格的当前页数据。
     rows: Array,
     // 筛选后的总条数。
-    total: Number,
+    totalNum: Number,
     // 当前页码。
-    page: Number,
+    pageIndex: Number,
     // 每页显示的条数。
-    size: Number,
+    pageSize: Number,
     // 总条数旁的单位，默认「笔」。
     unit: { type: String, default: '笔' },
     // 是否正在请求数据，用来控制分页按钮。

@@ -3,8 +3,8 @@ using CanteenDashboard.Data;
 
 namespace CanteenDashboard.Services;
 
-// 餐补列表响应。Page 是分页数据，Covered 表示订单是否覆盖整月，MealMonth 是归属月份，SavedAt 是已有的确认时间。
-public record SubsidyResult(PageResult<SubsidyRow> Page, bool Covered, string MealMonth, DateTime? SavedAt);
+// 餐补列表响应。Page 是分页数据，Covered 表示订单是否覆盖整月，Month 是归属月份，ConfirmedAt 是已有的确认时间。
+public record SubsidyResult(PageResult<SubsidyRow> Page, bool Covered, string Month, DateTime? ConfirmedAt);
 
 // 管理餐补预览、确认、历史和类别日标准。
 public class SubsidyService
@@ -24,22 +24,22 @@ public class SubsidyService
 
     // 按页面模式选择查历史快照，或计算上月核对预览。
     public SubsidyResult Query(string? month, string? keyword, string? orgId, bool history,
-        int page, int size)
+        int pageIndex, int pageSize)
     {
         // 历史查询直接读当时确认的快照，因此日标准后来改变也不会影响旧结果。
         if (history)
         {
             if (!DateTime.TryParseExact(month, "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
                 throw new ArgumentException("请选择有效的补贴月份。");
-            var saved = repository.LastConfirmation(month!);
-            var rows = repository.History(month!, keyword, orgId, page, size);
-            return new SubsidyResult(rows, false, month!, saved);
+            var confirmedAt = repository.LastConfirmedAt(month!);
+            var rows = repository.History(month!, keyword, orgId, pageIndex, pageSize);
+            return new SubsidyResult(rows, false, month!, confirmedAt);
         }
 
         // 上月核对按北京时间确定月份。页面查询只计算和展示。
         var previous = SiteClock.PreviousMonth();
         var monthKey = previous.ToString("yyyy-MM", CultureInfo.InvariantCulture);
-        var preview = repository.Preview(previous, keyword, orgId, page, size);
+        var preview = repository.Preview(previous, keyword, orgId, pageIndex, pageSize);
         Calculate(preview.Result);
         var covered = repository.CoversMonth(previous);
         return new SubsidyResult(preview, covered, monthKey, null);

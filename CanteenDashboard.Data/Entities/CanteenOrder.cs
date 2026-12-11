@@ -78,7 +78,7 @@ public class CanteenOrder : BusinessRow
 
     // 订单记录的累计退款金额，单位为分。
     [Column("refundTotalAmount", TypeName = "bigint", Order = 18)]
-    public long? RefundTotalAmount { get; set; }
+    public long? RefundAmount { get; set; }
 
     // 列表直接显示的菜品文本，由菜名、数量和单位组成。
     [Column("detailList", TypeName = "nvarchar(max)", Order = 19)]

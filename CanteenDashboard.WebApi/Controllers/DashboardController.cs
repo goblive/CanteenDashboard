@@ -48,7 +48,7 @@ public class DashboardController : ControllerBase
     {
         if (!filter.ValidRange) return InvalidRange();
         return Ok(dashboard.Orders(filter.FirstDay, filter.LastSecond, filter.CanteenId, null,
-            filter.TrimmedKeyword, filter.Page, filter.Size));
+            filter.TrimmedKeyword, filter.PageIndex, filter.PageSize));
     }
 
     // 分页查询管理者充值记录，可按人员和入账类型筛选。
@@ -57,7 +57,7 @@ public class DashboardController : ControllerBase
     {
         if (!filter.ValidRange) return InvalidRange();
         return Ok(dashboard.Recharges(filter.FirstDay, filter.LastSecond, null, filter.TrimmedKeyword,
-            filter.RechargeType, filter.Page, filter.Size));
+            filter.GetTradeType(), filter.PageIndex, filter.PageSize));
     }
 
     // 按姓名或工号搜索人员，给个人看板的人员列表使用。
@@ -80,7 +80,7 @@ public class DashboardController : ControllerBase
     [HttpPost("query-device-status")]
     public IActionResult QueryDeviceStatus([FromBody] DashboardFilter filter)
     {
-        var devices = dashboard.Devices(filter.TrimmedKeyword, filter.CanteenId, filter.CommunicationStatus, filter.Page, filter.Size);
+        var devices = dashboard.Devices(filter.TrimmedKeyword, filter.CanteenId, filter.CommunicationStatus, filter.PageIndex, filter.PageSize);
         return Ok(devices);
     }
 
@@ -111,7 +111,7 @@ public class DashboardController : ControllerBase
         var custId = filter.CustId;
         if (!custId.HasValue || dashboard.Wallet(custId.Value) == null) return MissingPerson();
         return Ok(dashboard.Orders(filter.FirstDay, filter.LastSecond, filter.CanteenId, custId, null,
-            filter.Page, filter.Size));
+            filter.PageIndex, filter.PageSize));
     }
 
     // 从这个人的订单中获取食堂下拉选项，随所选日期变化。
@@ -132,7 +132,7 @@ public class DashboardController : ControllerBase
         var custId = filter.CustId;
         if (!custId.HasValue || dashboard.Wallet(custId.Value) == null) return MissingPerson();
         return Ok(dashboard.Recharges(filter.FirstDay, filter.LastSecond, custId, null,
-            filter.RechargeType, filter.Page, filter.Size));
+            filter.GetTradeType(), filter.PageIndex, filter.PageSize));
     }
 
     // 返回 400 并提示先选择有效人员。

@@ -23,7 +23,7 @@
     <p v-if="error" class="notice error" role="alert">{{error}}</p>
     <p v-if="!selectedCustId" class="notice snapshot">请选择要查看的人员。</p>
     <results-panel v-else :title="tab==='orders'?'消费订单':'入账记录'" :columns="tableColumns" :rows="rows"
-      :total="total" :page="page" :size="size" :busy="busy" @page="setPage" @size="setSize"/>
+      :total-num="totalNum" :page-index="pageIndex" :page-size="pageSize" :busy="busy" @page-index="setPageIndex" @page-size="setPageSize"/>
   </div>
 </template>
 
@@ -41,7 +41,7 @@ const queryPaths = {
 
 // 个人消费明细表的表头、数据字段和显示格式。
 const orderColumns = columns([['payTime', '消费时间', 'time'], ...place, ['realAmount', '消费（元）', 'money'],
-  ['refundTotalAmount', '退款（元）', 'money']])
+  ['refundAmount', '退款（元）', 'money']])
 // 个人充值明细表的表头、数据字段和显示格式。
 const rechargeColumns = columns([['tradeTime', '入账时间', 'time'], ['tradeType', '入账类型', 'tradeType'], ['amount', '金额（元）', 'money']])
 
@@ -76,11 +76,11 @@ export default {
       // 当前页的个人消费或充值明细。
       rows: [],
       // 符合条件的个人明细总条数。
-      total: 0,
+      totalNum: 0,
       // 当前页码。
-      page: 1,
+      pageIndex: 1,
       // 个人明细每页显示的条数。
-      size: 20,
+      pageSize: 20,
       // 查询人员、余额或明细失败时的提示。
       error: '',
       // 是否正在查询个人明细和余额。
@@ -169,23 +169,23 @@ export default {
     // 将编辑中的筛选条件记录为本次查询条件，从第一页开始。
     query() {
       this.applied = { ...this.draft }
-      this.setPage(1)
+      this.setPageIndex(1)
     },
     // 设置页码并按已确认的条件读取数据。
-    setPage(page) {
-      this.page = page
+    setPageIndex(pageIndex) {
+      this.pageIndex = pageIndex
       this.load()
     },
     // 更新每页条数后回到第一页。
-    setSize(size) {
-      this.size = size
-      this.setPage(1)
+    setPageSize(pageSize) {
+      this.pageSize = pageSize
+      this.setPageIndex(1)
     },
     // 读取当前人员的明细列表和两个钱包余额。
     async load() {
       const request = ++this.requestId
       this.rows = []
-      this.total = 0
+      this.totalNum = 0
       this.error = ''
       this.busy = !!this.selectedCustId
       // 未选择人员时不查询个人记录。
@@ -195,14 +195,14 @@ export default {
       try {
         // Promise.all 同时发出列表和余额请求，两个结果都返回后再展示。
         const [data, wallet] = await Promise.all([
-          postQuery(queryPaths[this.tab], { ...this.applied, custId, page: this.page, size: this.size }),
+          postQuery(queryPaths[this.tab], { ...this.applied, custId, pageIndex: this.pageIndex, pageSize: this.pageSize }),
           postQuery('dashboard/personal/query-wallet-balances', { custId })
         ])
         // 快速切换人员或条件时，忽略已经失效的请求。
         if (request !== this.requestId) return
         this.wallet = wallet
         this.rows = data.result
-        this.total = data.totalNum
+        this.totalNum = data.totalNum
       } catch (error) {
         if (request === this.requestId) this.error = error.message
       } finally {

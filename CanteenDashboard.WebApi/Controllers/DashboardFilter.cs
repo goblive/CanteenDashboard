@@ -38,11 +38,11 @@ public class DashboardFilter
 
     // 页码从 1 开始，默认查询第 1 页。
     [Range(1, 10000000)]
-    public int Page { get; set; } = 1;
+    public int PageIndex { get; set; } = 1;
 
     // 每页记录数，默认 20 条，接口允许 1 到 100 条。
     [Range(1, 100)]
-    public int Size { get; set; } = 20;
+    public int PageSize { get; set; } = 20;
 
     // 将开始日期取到当天零点。起始日期为空时使用最小时间。
     public DateTime FirstDay
@@ -82,13 +82,10 @@ public class DashboardFilter
     }
 
     // 把页面传来的 TradeType 转为查询用的整数。值为空时查询全部支持的入账类型。
-    public int? RechargeType
+    public int? GetTradeType()
     {
-        get
-        {
-            if (TradeType == "1") return 1;
-            if (TradeType == "2") return 2;
-            return null;
-        }
+        if (TradeType == "1") return 1;
+        if (TradeType == "2") return 2;
+        return null;
     }
 }

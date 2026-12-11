@@ -42,9 +42,9 @@ public class CanteenDevice : BusinessRow
 
     // 设备所属档口编号，设备无所属档口时为空。
     [Column("stallId", TypeName = "nvarchar(64)", Order = 9)]
-    public string? StallId { get; set; }
+    public string? ShopstallId { get; set; }
 
     // 设备所属档口名称，超市设备可留空。
     [Column("stallName", TypeName = "nvarchar(256)", Order = 10)]
-    public string? StallName { get; set; }
+    public string? ShopstallName { get; set; }
 }

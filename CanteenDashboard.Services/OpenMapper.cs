@@ -58,7 +58,7 @@ internal static class OpenMapper
             PayState = checked((int)item.RequiredLong("payState")),
             TotalAmount = Long(item, "totalAmount"),
             RealAmount = item.RequiredLong("realAmount"),
-            RefundTotalAmount = Long(item, "refundTotalAmount"),
+            RefundAmount = Long(item, "refundTotalAmount"),
             // 把菜品数组转换成看板列表直接展示的文字。
             DetailList = Dishes(item)
         };
@@ -75,7 +75,7 @@ internal static class OpenMapper
             CustName = item.Text("custName"),
             CustNum = item.Text("custNum"),
             ApplyTime = Time(item.Required("applyTime")),
-            RealAmount = item.RequiredLong("realAmount")
+            RefundAmount = item.RequiredLong("realAmount")
         };
     }
 
@@ -112,8 +112,8 @@ internal static class OpenMapper
             SampledAt = sampled,
             CanteenId = canteen?.Text("canteenId"),
             CanteenName = canteen?.Text("canteenName"),
-            StallId = stall?.Text("stallId"),
-            StallName = stall?.Text("stallName")
+            ShopstallId = stall?.Text("stallId"),
+            ShopstallName = stall?.Text("stallName")
         };
     }
 

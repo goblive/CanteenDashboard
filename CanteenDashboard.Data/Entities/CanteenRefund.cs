@@ -34,5 +34,5 @@ public class CanteenRefund : BusinessRow
 
     // 本笔退款金额，单位为分。
     [Column("realAmount", TypeName = "bigint", Order = 7)]
-    public long RealAmount { get; set; }
+    public long RefundAmount { get; set; }
 }

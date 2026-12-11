@@ -62,7 +62,7 @@ public class DashboardRepository
                     } into rows
                     select new PlaceTotal(rows.Key.CanteenId, rows.Key.ShopstallId, rows.Key.StallKey,
                         (from row in rows select row.CanteenName).Max(), (from row in rows select row.ShopstallName).Max(),
-                        (from row in rows select row.RealAmount).Sum(), rows.Count());
+                        (from row in rows select row.RealAmount).Sum(), 0, rows.Count());
         return query.ToList();
     }
 
@@ -81,7 +81,7 @@ public class DashboardRepository
                         ShopstallId = order.ShopstallId,
                         CanteenName = order.CanteenName,
                         ShopstallName = order.ShopstallName,
-                        RealAmount = refund.RealAmount
+                        RefundAmount = refund.RefundAmount
                     };
         var totals = from refund in query
                      group refund by new PlaceKey
@@ -92,7 +92,7 @@ public class DashboardRepository
                      } into rows
                      select new PlaceTotal(rows.Key.CanteenId, rows.Key.ShopstallId, rows.Key.StallKey,
                          (from row in rows select row.CanteenName).Max(), (from row in rows select row.ShopstallName).Max(),
-                         (from row in rows select row.RealAmount).Sum(), 0);
+                         0, (from row in rows select row.RefundAmount).Sum(), 0);
         return totals.ToList();
     }
 
@@ -108,7 +108,7 @@ public class DashboardRepository
 
     // 按订单分页读取消费明细，并把同一订单的退款金额汇总到该行。
     public PageResult<OrderRow> Orders(DateTime start, DateTime end, string? canteenId, long? custId,
-        string? keyword, int page, int size)
+        string? keyword, int pageIndex, int pageSize)
     {
         var customers = from row in db.Customers.AsNoTracking()
                         where !row.DelFlag
@@ -132,7 +132,7 @@ public class DashboardRepository
                         DetailList = order.DetailList,
                         TotalAmount = order.TotalAmount,
                         RealAmount = order.RealAmount,
-                        RefundTotalAmount = order.RefundTotalAmount ?? 0
+                        RefundAmount = order.RefundAmount ?? 0
                     };
         if (!string.IsNullOrEmpty(keyword))
         {
@@ -144,33 +144,33 @@ public class DashboardRepository
 
         // 按支付时间倒序，同一秒的订单再按 ID 排序，保证分页顺序稳定。
         var sorted = from row in query orderby row.PayTime descending, row.OrdId descending select row;
-        var result = sorted.ReadPage(page, size);
+        var result = sorted.ReadPage(pageIndex, pageSize);
         if (result.Result.Count == 0) return result;
 
         // 只查当前页的订单退款，一次查询完成每个订单的退款分组。
         var orderIds = (from row in result.Result select row.OrdId).ToArray();
         var refunds = from row in db.Refunds.AsNoTracking()
                       where !row.DelFlag && orderIds.Contains(row.OrdId)
-                      group row.RealAmount by row.OrdId into amounts
+                      group row.RefundAmount by row.OrdId into amounts
                       select new OrderRefundAmount(amounts.Key, amounts.Sum());
         var refundAmounts = new Dictionary<string, long>();
         foreach (var refund in refunds)
         {
-            refundAmounts.Add(refund.OrdId, refund.Amount);
+            refundAmounts.Add(refund.OrdId, refund.RefundAmount);
         }
 
         foreach (var row in result.Result)
         {
             // 订单自带退款总额，也同步了独立退款记录。取两者较大值，避免重复相加。
-            if (refundAmounts.TryGetValue(row.OrdId, out var amount))
-                row.RefundTotalAmount = Math.Max(row.RefundTotalAmount, amount);
+            if (refundAmounts.TryGetValue(row.OrdId, out var refundAmount))
+                row.RefundAmount = Math.Max(row.RefundAmount, refundAmount);
         }
         return result;
     }
 
     // 分页读取成功入账的个人充值和餐补记录。
     public PageResult<RechargeRow> Recharges(DateTime start, DateTime end, long? custId, string? keyword,
-        int? tradeType, int page, int size)
+        int? tradeType, int pageIndex, int pageSize)
     {
         // 入账类型 1 是个人充值，类型 2 是餐补到账。RechargeState 为 2 表示成功。
         var recharges = from row in db.Recharges.AsNoTracking()
@@ -194,7 +194,7 @@ public class DashboardRepository
                     select new RechargeRow(recharge.TradeTime, custName, custNum, customer.PsnTypeName,
                         customer.OrgFullName ?? recharge.OrgFullName, recharge.TradeType,
                         recharge.Amount);
-        return query.ReadPage(page, size);
+        return query.ReadPage(pageIndex, pageSize);
     }
 
     // 按姓名或工号查找在用人员，返回个人看板的候选列表。
@@ -253,7 +253,7 @@ public class DashboardRepository
 
     // 按名称或编号、地点和通讯状态查询设备，并分页返回。
     public PageResult<DeviceRow> Devices(DateTime fresh, string? keyword, string? canteenId, string? communicationStatusFilter,
-        int page, int size)
+        int pageIndex, int pageSize)
     {
         bool noKeyword = string.IsNullOrEmpty(keyword);
         bool anyCanteen = string.IsNullOrEmpty(canteenId);
@@ -267,8 +267,8 @@ public class DashboardRepository
                         : row.SampledAt >= fresh && row.OnlineState == 2 ? "离线" : "状态未知"
                     where anyState || communicationStatus == communicationStatusFilter
                     orderby row.DeviceName, row.DeviceId
-                    select new DeviceRow(row.DeviceName, row.DeviceNum, row.CanteenName, row.StallName, communicationStatus, row.SampledAt);
-        return query.ReadPage(page, size);
+                    select new DeviceRow(row.DeviceName, row.DeviceNum, row.CanteenName, row.ShopstallName, communicationStatus, row.SampledAt);
+        return query.ReadPage(pageIndex, pageSize);
     }
 
     // 消费和退款共用的食堂、档口分组字段。
@@ -294,9 +294,9 @@ public class DashboardRepository
         // 原订单上的档口名称，供退款汇总显示。
         public string? ShopstallName { get; set; }
         // 该笔退款的实退金额，单位为分。
-        public long RealAmount { get; set; }
+        public long RefundAmount { get; set; }
     }
 
-    // 按单汇总的退款。OrdId 是原订单编号，Amount 是累计退款金额，单位为分。
-    private record OrderRefundAmount(string OrdId, long Amount);
+    // 按单汇总的退款。OrdId 是原订单编号，RefundAmount 是累计退款金额，单位为分。
+    private record OrderRefundAmount(string OrdId, long RefundAmount);
 }

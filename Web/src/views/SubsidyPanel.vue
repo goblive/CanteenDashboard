@@ -29,9 +29,9 @@
         <button :aria-pressed="history" :disabled="busy" @click="showHistory(true)">历史餐补</button>
       </nav>
       <filters v-model="draft" :month="history" keyword-label="人员" :organizations="organizations" :busy="busy" @query="query" @reset="reset"/>
-      <results-panel :title="history?'历史餐补记录':'核对结果'" :subtitle="mealMonth?'就餐月份 '+mealMonth:''"
-        :note="note" :columns="tableColumns" :rows="rows" :total="total" unit="人" :page="page" :size="size"
-        :busy="busy" @page="setPage" @size="setSize">
+      <results-panel :title="history?'历史餐补记录':'核对结果'" :subtitle="month?'就餐月份 '+month:''"
+        :note="note" :columns="tableColumns" :rows="rows" :total-num="totalNum" unit="人" :page-index="pageIndex" :page-size="pageSize"
+        :busy="busy" @page-index="setPageIndex" @page-size="setPageSize">
         <!-- 确认核对和标准设置只在上月核对页提供。 -->
         <template v-if="!history" #actions>
           <button class="action primary" :disabled="busy || !covered" title="保存上月的全部核对结果" @click="confirm">确认核对</button>
@@ -77,11 +77,11 @@ export default {
       // 当前页的餐补结果。
       rows: [],
       // 筛选后匹配的人员总数。
-      total: 0,
+      totalNum: 0,
       // 当前餐补页码。
-      page: 1,
+      pageIndex: 1,
       // 每页显示的人数。
-      size: 20,
+      pageSize: 20,
       // 是否正在读取或保存餐补数据。
       busy: false,
       // 查询或保存失败时显示的错误提示。
@@ -89,11 +89,11 @@ export default {
       // 确认核对或保存餐补标准后的反馈文字。
       feedback: '',
       // 后端返回的就餐月份，作为确认核对的提交值。
-      mealMonth: '',
+      month: '',
       // 订单是否同步覆盖整个月，用来控制确认按钮。
       covered: false,
       // 所选历史月份的最近一次确认时间。
-      savedAt: null,
+      confirmedAt: null,
       // 是否显示餐补标准设置页面。
       editing: false,
       // 类别日补贴标准列表，rateInYuan 是表单中的元金额。
@@ -104,9 +104,9 @@ export default {
     // 根据读取状态和查询方式，展示缺少数据、确认时间等说明。
     note() {
       if (this.busy) return '正在读取本地数据…'
-      if (this.history) return this.savedAt ? '确认时间 ' + time(this.savedAt) : '所选月份暂无已保存的核对结果。'
+      if (this.history) return this.confirmedAt ? '确认时间 ' + time(this.confirmedAt) : '所选月份暂无已保存的核对结果。'
       if (!this.covered) return '上月就餐记录尚未完整入库。'
-      return this.total ? '' : '当前筛选条件下暂无可核对人员。'
+      return this.totalNum ? '' : '当前筛选条件下暂无可核对人员。'
     }
   },
   watch: {
@@ -162,34 +162,34 @@ export default {
     // 保存本次提交的筛选条件，回到第一页查询。
     query() {
       this.applied = { ...this.draft }
-      this.setPage(1)
+      this.setPageIndex(1)
     },
     // 设置页码，按已确认的条件加载数据。
-    setPage(page) {
-      this.page = page
+    setPageIndex(pageIndex) {
+      this.pageIndex = pageIndex
       this.load()
     },
     // 设置每页人数后从第一页重新加载。
-    setSize(size) {
-      this.size = size
-      this.setPage(1)
+    setPageSize(pageSize) {
+      this.pageSize = pageSize
+      this.setPageIndex(1)
     },
     // 根据 history 参数读取上月核对预览或历史确认结果。
     async load() {
       this.busy = true
       this.error = ''
       this.rows = []
-      this.total = 0
+      this.totalNum = 0
       this.covered = false
-      this.savedAt = null
+      this.confirmedAt = null
       try {
-        const data = await postQuery('dashboard/subsidy/query-reconciliation-records', { ...this.applied, history: this.history, page: this.page, size: this.size })
-        // 取列表、总数和统计月份。covered 控制能否确认，savedAt 用于显示确认时间。
+        const data = await postQuery('dashboard/subsidy/query-reconciliation-records', { ...this.applied, history: this.history, pageIndex: this.pageIndex, pageSize: this.pageSize })
+        // 取列表、总数和统计月份。covered 控制能否确认，confirmedAt 用于显示确认时间。
         this.rows = data.page.result
-        this.total = data.page.totalNum
-        this.mealMonth = data.mealMonth
+        this.totalNum = data.page.totalNum
+        this.month = data.month
         this.covered = data.covered
-        this.savedAt = data.savedAt
+        this.confirmedAt = data.confirmedAt
       } catch (error) {
         this.error = error.message
       } finally {
@@ -203,7 +203,7 @@ export default {
       this.feedback = ''
       try {
         // 请求只传月份，当前人员和组织筛选只影响页面查看。
-        await post('dashboard/subsidy/confirm-reconciliation', { month: this.mealMonth })
+        await post('dashboard/subsidy/confirm-reconciliation', { month: this.month })
         this.feedback = '上月核对结果已保存，可在历史餐补中查询。'
         await this.load()
       } catch (error) {

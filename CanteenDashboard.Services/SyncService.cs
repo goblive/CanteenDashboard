@@ -7,10 +7,10 @@ using Microsoft.Extensions.Logging;
 
 namespace CanteenDashboard.Services;
 
-// 同步模块选项。Id 是页面提交的模块编号，Name 是弹窗显示的模块名称。
-public record SyncModule(string Id, string Name);
-// 单个模块的执行结果。Id 和 Name 标识模块，Success 说明是否成功，Message 是可选提示。
-public record SyncResult(string Id, string Name, bool Success, string? Message = null);
+// 同步模块选项。Dataset 是页面提交的模块编号，Name 是弹窗显示的模块名称。
+public record SyncModule(string Dataset, string Name);
+// 单个模块的执行结果。Dataset 和 Name 标识模块，Success 说明是否成功，Message 是可选提示。
+public record SyncResult(string Dataset, string Name, bool Success, string? Message = null);
 
 // 按勾选模块通过 B 网 Open 拉取数据，并维护各模块的同步进度。
 public class SyncService
@@ -46,7 +46,7 @@ public class SyncService
     public List<SyncResult>? Run(HashSet<string> requested)
     {
         // 集合里的模块编号已经去重。沿用 Modules 的顺序执行。
-        var selected = (from module in Modules where requested.Contains(module.Id) select module).ToList();
+        var selected = (from module in Modules where requested.Contains(module.Dataset) select module).ToList();
         if (selected.Count == 0 || selected.Count != requested.Count)
             throw new ArgumentException("请选择可用的同步模块。");
 
@@ -62,38 +62,38 @@ public class SyncService
             foreach (var module in selected)
             {
                 // 本轮人员同步失败时，钱包余额跳过，避免用到不完整的人员范围。
-                if (module.Id == "balances" && customerSyncFailed)
+                if (module.Dataset == "balances" && customerSyncFailed)
                 {
-                    results.Add(new SyncResult(module.Id, module.Name, false, "请先同步成功人员资料。"));
+                    results.Add(new SyncResult(module.Dataset, module.Name, false, "请先同步成功人员资料。"));
                     continue;
                 }
 
                 try
                 {
-                    switch (module.Id)
+                    switch (module.Dataset)
                     {
                         case "customers": Customers(cutoff); break;
                         case "balances":
                             var roster = repository.FindState("customers");
                             if (roster?.LastSuccess == null)
                             {
-                                results.Add(new SyncResult(module.Id, module.Name, false, "请先同步人员资料。"));
+                                results.Add(new SyncResult(module.Dataset, module.Name, false, "请先同步人员资料。"));
                                 continue;
                             }
                             Balances(cutoff);
                             break;
                         case "devices": Devices(cutoff); break;
-                        default: Transactions(module.Id, cutoff); break;
+                        default: Transactions(module.Dataset, cutoff); break;
                     }
-                    results.Add(new SyncResult(module.Id, module.Name, true));
+                    results.Add(new SyncResult(module.Dataset, module.Name, true));
                 }
                 // 单个模块失败时记录原因，本轮其余选中模块仍可继续。
                 catch (Exception error)
                 {
-                    if (module.Id == "customers") customerSyncFailed = true;
-                    logger.LogWarning(error, "模块 {Module} 同步失败", module.Id);
-                    repository.SaveFailure(module.Id, SiteClock.Now, error.Message);
-                    results.Add(new SyncResult(module.Id, module.Name, false, "同步失败，请稍后重试。"));
+                    if (module.Dataset == "customers") customerSyncFailed = true;
+                    logger.LogWarning(error, "模块 {Module} 同步失败", module.Dataset);
+                    repository.SaveFailure(module.Dataset, SiteClock.Now, error.Message);
+                    results.Add(new SyncResult(module.Dataset, module.Name, false, "同步失败，请稍后重试。"));
                 }
             }
             return results;

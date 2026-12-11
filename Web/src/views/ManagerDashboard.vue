@@ -15,18 +15,18 @@
       <!-- 消费汇总显示金额、次数和分组结果，明细和充值按列表分页。 -->
       <template v-if="tab==='summary' && summary">
         <div class="metrics">
-          <dl class="metric"><dt>消费金额（元）</dt><dd>{{money(summary.totals.spent)}}</dd></dl>
-          <dl class="metric"><dt>退款金额（元）</dt><dd>{{money(summary.totals.refunded)}}</dd></dl>
-          <dl class="metric"><dt>消费次数</dt><dd>{{summary.totals.visits}}</dd></dl>
+          <dl class="metric"><dt>消费金额（元）</dt><dd>{{money(summary.totals.realAmount)}}</dd></dl>
+          <dl class="metric"><dt>退款金额（元）</dt><dd>{{money(summary.totals.refundAmount)}}</dd></dl>
+          <dl class="metric"><dt>消费次数</dt><dd>{{summary.totals.orderCount}}</dd></dl>
         </div>
         <div class="summary-grid">
           <section class="panel">
             <div class="panel-heading"><h2>每日消费金额</h2><span class="snapshot">元</span></div>
             <div v-if="summary.daily.length" class="chart">
-              <div v-for="row in summary.daily" :key="row.day" class="chart-row">
-                <span>{{row.day.slice(5, 10)}}</span>
-                <meter :value="row.spent" :max="dailyMax" :aria-label="row.day.slice(0, 10)+'消费金额'"></meter>
-                <span class="number">{{money(row.spent)}}</span>
+              <div v-for="row in summary.daily" :key="row.payDate" class="chart-row">
+                <span>{{row.payDate.slice(5, 10)}}</span>
+                <meter :value="row.realAmount" :max="dailyMax" :aria-label="row.payDate.slice(0, 10)+'消费金额'"></meter>
+                <span class="number">{{money(row.realAmount)}}</span>
               </div>
             </div>
             <p v-else class="empty">当前日期范围暂无消费</p>
@@ -38,7 +38,7 @@
         </div>
       </template>
       <results-panel v-else-if="tab!=='summary'" :title="tab==='transactions'?'交易记录':'入账记录'" :columns="tableColumns"
-        :rows="rows" :total="total" :page="page" :size="size" :busy="busy" @page="setPage" @size="setSize"/>
+        :rows="rows" :total-num="totalNum" :page-index="pageIndex" :page-size="pageSize" :busy="busy" @page-index="setPageIndex" @page-size="setPageSize"/>
     </template>
   </div>
 </template>
@@ -63,11 +63,11 @@ const queryPaths = {
   recharges: 'dashboard/query-recharge-records'
 }
 // 按食堂和档口汇总表的表头及数据字段。
-const summaryColumns = columns([['canteenName', '食堂', null, ''], ['shopstallName', '档口'], ['spent', '消费（元）', 'money'],
-  ['refunded', '退款（元）', 'money'], ['visits', '消费次数', 'number']])
+const summaryColumns = columns([['canteenName', '食堂', null, ''], ['shopstallName', '档口'], ['realAmount', '消费（元）', 'money'],
+  ['refundAmount', '退款（元）', 'money'], ['orderCount', '消费次数', 'number']])
 // 管理者消费明细表的表头、数据字段和显示格式。
 const orderColumns = columns([['payTime', '支付时间', 'time'], ...people, ...place, ['totalAmount', '订单金额（元）', 'money'],
-  ['realAmount', '实付金额（元）', 'money'], ['refundTotalAmount', '退款金额（元）', 'money']])
+  ['realAmount', '实付金额（元）', 'money'], ['refundAmount', '退款金额（元）', 'money']])
 // 管理者充值记录表的表头、数据字段和显示格式。
 const rechargeColumns = columns([['tradeTime', '入账时间', 'time'], ...people, ['tradeType', '入账类型', 'tradeType'], ['amount', '金额（元）', 'money']])
 // 各标签页依赖的同步模块，供顶栏展示入库时间。
@@ -101,11 +101,11 @@ export default {
       // 当前页的消费或充值明细。
       rows: [],
       // 符合筛选条件的明细总条数。
-      total: 0,
+      totalNum: 0,
       // 当前明细页码。
-      page: 1,
+      pageIndex: 1,
       // 明细每页显示的条数。
-      size: 20,
+      pageSize: 20,
       // 消费汇总接口返回的总计、按地点分组和每日统计。
       summary: null,
       // 按当前日期范围从订单提取的地点选项。
@@ -133,7 +133,7 @@ export default {
     dailyMax() {
       let largest = 1
       for (const row of this.summary.daily) {
-        if (row.spent > largest) largest = row.spent
+        if (row.realAmount > largest) largest = row.realAmount
       }
       return largest
     }
@@ -193,17 +193,17 @@ export default {
     // 确认表单内容作为查询条件，并从第一页开始。
     query() {
       this.applied = { ...this.draft }
-      this.setPage(1)
+      this.setPageIndex(1)
     },
     // 更新页码，继续使用上次提交的条件查询。
-    setPage(page) {
-      this.page = page
+    setPageIndex(pageIndex) {
+      this.pageIndex = pageIndex
       this.load()
     },
     // 更新每页条数，从第一页重新读取。
-    setSize(size) {
-      this.size = size
-      this.setPage(1)
+    setPageSize(pageSize) {
+      this.pageSize = pageSize
+      this.setPageIndex(1)
     },
     // 根据当前标签页加载消费汇总或明细记录。
     async load() {
@@ -212,9 +212,9 @@ export default {
       this.error = ''
       this.summary = null
       this.rows = []
-      this.total = 0
+      this.totalNum = 0
       try {
-        const data = await postQuery(queryPaths[this.tab], { ...this.applied, page: this.page, size: this.size })
+        const data = await postQuery(queryPaths[this.tab], { ...this.applied, pageIndex: this.pageIndex, pageSize: this.pageSize })
         // 快速切换标签页或页码时，只让最新请求更新页面。
         if (request !== this.loadId) return
         // 消费汇总返回统计对象，其他标签页返回分页数据。
@@ -222,7 +222,7 @@ export default {
           this.summary = data
         } else {
           this.rows = data.result
-          this.total = data.totalNum
+          this.totalNum = data.totalNum
         }
       } catch (error) {
         if (request === this.loadId) this.error = error.message

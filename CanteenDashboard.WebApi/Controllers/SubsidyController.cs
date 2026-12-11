@@ -29,7 +29,7 @@ public class SubsidyController : ControllerBase
     {
         try
         {
-            return Ok(subsidy.Query(filter.Month, filter.TrimmedKeyword, filter.OrgId, filter.History, filter.Page, filter.Size));
+            return Ok(subsidy.Query(filter.Month, filter.TrimmedKeyword, filter.OrgId, filter.History, filter.PageIndex, filter.PageSize));
         }
         catch (ArgumentException error)
         {
