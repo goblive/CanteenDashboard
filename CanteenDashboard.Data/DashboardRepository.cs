@@ -52,48 +52,44 @@ public class DashboardRepository
     // 按食堂和档口累计订单实付金额、订单笔数。
     public List<PlaceTotal> OrderTotals(DateTime start, DateTime end, string? canteenId)
     {
-        // 优先按档口 ID 分组。没有 ID 时，用订单自带的档口名称区分。
         var query = from order in OrdersBetween(start, end, canteenId)
-                    group order by new PlaceKey
-                    {
-                        CanteenId = order.CanteenId,
-                        ShopstallId = order.ShopstallId,
-                        StallKey = order.ShopstallId == null ? order.ShopstallName : null
-                    } into rows
-                    select new PlaceTotal(rows.Key.CanteenId, rows.Key.ShopstallId, rows.Key.StallKey,
-                        (from row in rows select row.CanteenName).Max(), (from row in rows select row.ShopstallName).Max(),
-                        (from row in rows select row.RealAmount).Sum(), 0, rows.Count());
+                    group order by new { order.CanteenId, order.ShopstallId } into rows
+                    select new PlaceTotal(rows.Key.CanteenId, rows.Key.ShopstallId,
+                        rows.Max(row => row.CanteenName), rows.Max(row => row.ShopstallName),
+                        rows.Sum(row => row.RealAmount), 0, rows.Count());
         return query.ToList();
     }
 
     // 按退款申请时间累计退款金额，并从原订单取得食堂和档口。
     public List<PlaceTotal> RefundTotals(DateTime start, DateTime end, string? canteenId)
     {
-        // 按退款自身的时间筛选。原订单用于确定食堂和档口。
         bool anyCanteen = string.IsNullOrEmpty(canteenId);
-        var query = from refund in db.Refunds.AsNoTracking()
-                    join order in PaidOrders() on refund.OrdId equals order.OrdId
-                    where !refund.DelFlag && refund.ApplyTime >= start && refund.ApplyTime <= end
-                        && (anyCanteen || order.CanteenId == canteenId)
-                    select new RefundPlace
-                    {
-                        CanteenId = order.CanteenId,
-                        ShopstallId = order.ShopstallId,
-                        CanteenName = order.CanteenName,
-                        ShopstallName = order.ShopstallName,
-                        RefundAmount = refund.RefundAmount
-                    };
-        var totals = from refund in query
-                     group refund by new PlaceKey
-                     {
-                         CanteenId = refund.CanteenId,
-                         ShopstallId = refund.ShopstallId,
-                         StallKey = refund.ShopstallId == null ? refund.ShopstallName : null
-                     } into rows
-                     select new PlaceTotal(rows.Key.CanteenId, rows.Key.ShopstallId, rows.Key.StallKey,
-                         (from row in rows select row.CanteenName).Max(), (from row in rows select row.ShopstallName).Max(),
-                         0, (from row in rows select row.RefundAmount).Sum(), 0);
-        return totals.ToList();
+
+        // 先按退款申请时间查询明细，食堂和档口取自原订单。
+        var refundDetails = (
+            from refund in db.Refunds.AsNoTracking()
+            join order in PaidOrders() on refund.OrdId equals order.OrdId
+            where !refund.DelFlag && refund.ApplyTime >= start && refund.ApplyTime <= end
+                && (anyCanteen || order.CanteenId == canteenId)
+            select new
+            {
+                order.CanteenId,
+                order.ShopstallId,
+                order.CanteenName,
+                order.ShopstallName,
+                refund.RefundAmount
+            }).ToList();
+
+        var refundsByPlace = refundDetails.GroupBy(row => new { row.CanteenId, row.ShopstallId });
+
+        return refundsByPlace.Select(rows => new PlaceTotal(
+            rows.Key.CanteenId,
+            rows.Key.ShopstallId,
+            rows.Max(row => row.CanteenName),
+            rows.Max(row => row.ShopstallName),
+            0,
+            rows.Sum(row => row.RefundAmount),
+            0)).ToList();
     }
 
     // 按支付日期累计每天的实付金额，供消费汇总图表展示。
@@ -269,32 +265,6 @@ public class DashboardRepository
                     orderby row.DeviceName, row.DeviceId
                     select new DeviceRow(row.DeviceName, row.DeviceNum, row.CanteenName, row.ShopstallName, communicationStatus, row.SampledAt);
         return query.ReadPage(pageIndex, pageSize);
-    }
-
-    // 消费和退款共用的食堂、档口分组字段。
-    private class PlaceKey
-    {
-        // 食堂或超市编号，用于将同一地点的数据分组。
-        public string? CanteenId { get; set; }
-        // 档口编号，用于将同一档口的数据分组。
-        public string? ShopstallId { get; set; }
-        // 档口编号为空时用名称分组，此字段保存用于分组的档口名称。
-        public string? StallKey { get; set; }
-    }
-
-    // 退款及其原订单上的食堂和档口，供分组统计。
-    private class RefundPlace
-    {
-        // 食堂或超市编号，用于将同一地点的数据分组。
-        public string? CanteenId { get; set; }
-        // 档口编号，用于将同一档口的数据分组。
-        public string? ShopstallId { get; set; }
-        // 原订单上的食堂或超市名称，供退款汇总显示。
-        public string? CanteenName { get; set; }
-        // 原订单上的档口名称，供退款汇总显示。
-        public string? ShopstallName { get; set; }
-        // 该笔退款的实退金额，单位为分。
-        public long RefundAmount { get; set; }
     }
 
     // 按单汇总的退款。OrdId 是原订单编号，RefundAmount 是累计退款金额，单位为分。

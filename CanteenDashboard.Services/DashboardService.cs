@@ -42,11 +42,11 @@ public class DashboardService
         var refunds = repository.RefundTotals(from, to, canteenId);
         var daily = repository.DailyTotals(from, to, canteenId);
         // 用食堂和档口标识定位同一行，便于把消费与退款填到对应位置。
-        var places = new Dictionary<(string?, string?, string?), SummaryPlace>();
+        var places = new Dictionary<(string? CanteenId, string? ShopstallId), SummaryPlace>();
 
         foreach (var order in orders)
         {
-            var key = (order.CanteenId, order.ShopstallId, order.StallKey);
+            var key = (order.CanteenId, order.ShopstallId);
             places[key] = new SummaryPlace
             {
                 CanteenName = order.CanteenName,
@@ -57,7 +57,7 @@ public class DashboardService
         }
         foreach (var refund in refunds)
         {
-            var key = (refund.CanteenId, refund.ShopstallId, refund.StallKey);
+            var key = (refund.CanteenId, refund.ShopstallId);
             if (places.TryGetValue(key, out var totals))
             {
                 // 直接修改字典里的汇总，缺少名称时用退款记录补齐。

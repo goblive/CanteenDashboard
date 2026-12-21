@@ -19,10 +19,10 @@ public record PersonOption([property: JsonNumberHandling(JsonNumberHandling.Writ
 public record WalletView(long? WalletBal, long? SubsidyBal);
 // 每日消费统计。PayDate 是支付日期，RealAmount 是当日实付金额，单位为分。
 public record DailyAmount(DateTime PayDate, long RealAmount);
-// 食堂和档口的分组统计。CanteenId 和 ShopstallId 用来分组，档口编号为空时用 StallKey 保存的档口名称区分。
+// 食堂和档口的分组统计，按 CanteenId 和 ShopstallId 分组。无档口的记录归入所属食堂或超市。
 // CanteenName 和 ShopstallName 用于显示。RealAmount 和 RefundAmount 分别是实付、实退合计，单位为分。OrderCount 是消费订单笔数。
-public record PlaceTotal(string? CanteenId, string? ShopstallId, string? StallKey, string? CanteenName,
-    string? ShopstallName, long RealAmount, long RefundAmount, int OrderCount);
+public record PlaceTotal(string? CanteenId, string? ShopstallId, string? CanteenName, string? ShopstallName,
+    long RealAmount, long RefundAmount, int OrderCount);
 
 // 消费明细的一行。金额单位为分，一张订单对应一行。
 public class OrderRow
