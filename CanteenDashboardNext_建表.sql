@@ -4,9 +4,9 @@
 
 -- 人员档案及钱包余额
 CREATE TABLE [dbo].[CANTEEN_CUSTOMER] (
-    [custId] bigint NOT NULL,                   -- 人员编号（custId）。这是人员表主键，也是订单、充值和余额关联人员的依据。
-    [custThirdId] nvarchar(64) NULL,            -- 第三方系统的人员编号，供外部系统对应同一人员。
-    [custNum] nvarchar(64) NULL,                -- 人员编号中的业务工号，供列表显示和按工号搜索。
+    [custId] bigint NOT NULL,                   -- 人员 ID（custId），是人员表主键，用于关联订单、充值和余额。
+    [custThirdId] nvarchar(64) NULL,            -- 第三方人员 ID（custThirdId），用于匹配外部系统中的同一人员。
+    [custNum] nvarchar(64) NULL,                -- 人员编号，用于列表显示和搜索。
     [custName] nvarchar(256) NULL,              -- 人员姓名，供看板显示和按姓名搜索。
     [orgFullName] nvarchar(1000) NULL,          -- 人员所属组织的完整路径名称。
     [mobile] nvarchar(64) NULL,                 -- 人员手机号码，按文本保存。
@@ -63,7 +63,7 @@ GO
 -- 消费订单及菜品明细
 CREATE TABLE [dbo].[CANTEEN_ORDER] (
     [ordId] nvarchar(64) NOT NULL,              -- 订单编号，作为订单表主键和同步去重依据。
-    [custId] bigint NULL,                       -- 消费人员编号，用来关联人员档案。
+    [custId] bigint NULL,                       -- 消费人员 ID，用来关联人员档案。
     [custName] nvarchar(256) NULL,              -- 订单保存的人员姓名。没有匹配的档案时可用来展示。
     [custNum] nvarchar(64) NULL,                -- 订单保存的人员工号。没有匹配的档案时可用来展示。
     [orgId] nvarchar(64) NULL,                  -- 下单人员所属组织编号。
@@ -96,7 +96,7 @@ GO
 -- 个人充值及餐补到账记录
 CREATE TABLE [dbo].[CANTEEN_RECHARGE] (
     [rechargeId] nvarchar(64) NOT NULL,         -- 入账记录编号，作为充值表的主键。
-    [custId] bigint NULL,                       -- 入账人员编号，用来关联人员档案。
+    [custId] bigint NULL,                       -- 入账人员 ID，用来关联人员档案。
     [custName] nvarchar(256) NULL,              -- 这笔入账记录保存的人员姓名。
     [custNum] nvarchar(64) NULL,                -- 这笔入账记录保存的人员工号。
     [orgId] nvarchar(64) NULL,                  -- 入账时记录的人员所属组织编号。
@@ -121,7 +121,7 @@ GO
 CREATE TABLE [dbo].[CANTEEN_REFUND] (
     [refundOrdId] nvarchar(64) NOT NULL,        -- 退款单编号，作为退款记录的主键。
     [ordId] nvarchar(64) NOT NULL,              -- 原消费订单编号，用来把退款关联到对应订单。
-    [custId] bigint NULL,                       -- 退款关联的人员编号。
+    [custId] bigint NULL,                       -- 退款关联的人员 ID。
     [custName] nvarchar(256) NULL,              -- 退款记录保存的人员姓名。
     [custNum] nvarchar(64) NULL,                -- 退款记录保存的人员工号。
     [applyTime] datetime2(0) NOT NULL,          -- 退款申请时间，消费汇总按这个时间统计退款。
@@ -140,8 +140,8 @@ GO
 
 -- 已确认的餐补核对结果
 CREATE TABLE [dbo].[CANTEEN_SUBSIDY_HISTORY] (
-    [Month] char(7) NOT NULL,                   -- 补贴归属月份，格式为 yyyy-MM，与人员编号共同组成主键。
-    [custId] bigint NOT NULL,                   -- 被核对人员的编号，与月份共同组成主键。
+    [Month] char(7) NOT NULL,                   -- 补贴归属月份，格式为 yyyy-MM，与人员 ID 共同组成主键。
+    [custId] bigint NOT NULL,                   -- 被核对人员的 ID，与月份共同组成主键。
     [custNum] nvarchar(64) NULL,                -- 确认核对时保存的人员工号。
     [custName] nvarchar(256) NULL,              -- 确认核对时保存的人员姓名。
     [orgId] nvarchar(64) NULL,                  -- 确认核对时保存的所属组织编号。
@@ -161,6 +161,24 @@ CREATE TABLE [dbo].[CANTEEN_SUBSIDY_HISTORY] (
     [DelFlag] bit NOT NULL,                     -- 软删除标记。true（1）表示已删除，false（0）表示未删除。软删除时记录仍存放在表里。
     [DeptTopTag] nvarchar(128) NULL,            -- 记录录入人所属顶级部门的标签。
     CONSTRAINT [PK_CANTEEN_SUBSIDY_HISTORY] PRIMARY KEY ([Month], [custId])
+);
+GO
+
+
+-- 餐补请假天数（人工填写和考勤同步）
+CREATE TABLE [dbo].[CANTEEN_SUBSIDY_LEAVE] (
+    [Month] char(7) NOT NULL,                   -- 补贴归属月份，格式为 yyyy-MM，与人员 ID 共同组成主键。
+    [custId] bigint NOT NULL,                   -- 被核对人员的 ID，与月份共同组成主键。
+    [ManualLeaveDays] decimal(8,2) NULL,        -- 人工填写的请假天数。0 表示不扣减，空值沿用考勤。
+    [AttendanceLeaveDays] decimal(8,2) NULL,    -- 考勤同步的请假天数，未同步时为空。
+    [Remark] nvarchar(1000) NULL,               -- 记录补充说明。
+    [InputStaId] nvarchar(64) NOT NULL,         -- 记录录入人或同步程序的标识。
+    [InputStaName] nvarchar(128) NOT NULL,      -- 记录录入人或同步程序的名称。
+    [InputStaDeptId] nvarchar(64) NULL,         -- 记录录入人所在部门的 ID。
+    [InputStaDeptName] nvarchar(256) NULL,      -- 记录录入人所在部门的名称。
+    [DelFlag] bit NOT NULL,                     -- 整条记录的软删除标记，清空人工值不会删除考勤。
+    [DeptTopTag] nvarchar(128) NULL,            -- 记录录入人所属顶级部门的标签。
+    CONSTRAINT [PK_CANTEEN_SUBSIDY_LEAVE] PRIMARY KEY ([Month], [custId])
 );
 GO
 
@@ -236,19 +254,19 @@ GO
 
 -- CANTEEN_CUSTOMER
 EXEC sys.sp_addextendedproperty
-    @name = N'MS_Description', @value = N'人员编号（custId）。这是人员表主键，也是订单、充值和余额关联人员的依据。',
+    @name = N'MS_Description', @value = N'人员 ID（custId），是人员表主键，用于关联订单、充值和余额。',
     @level0type = N'SCHEMA', @level0name = N'dbo',
     @level1type = N'TABLE', @level1name = N'CANTEEN_CUSTOMER',
     @level2type = N'COLUMN', @level2name = N'custId';
 
 EXEC sys.sp_addextendedproperty
-    @name = N'MS_Description', @value = N'第三方系统的人员编号，供外部系统对应同一人员。',
+    @name = N'MS_Description', @value = N'第三方人员 ID（custThirdId），用于匹配外部系统中的同一人员。',
     @level0type = N'SCHEMA', @level0name = N'dbo',
     @level1type = N'TABLE', @level1name = N'CANTEEN_CUSTOMER',
     @level2type = N'COLUMN', @level2name = N'custThirdId';
 
 EXEC sys.sp_addextendedproperty
-    @name = N'MS_Description', @value = N'人员编号中的业务工号，供列表显示和按工号搜索。',
+    @name = N'MS_Description', @value = N'人员编号，用于列表显示和搜索。',
     @level0type = N'SCHEMA', @level0name = N'dbo',
     @level1type = N'TABLE', @level1name = N'CANTEEN_CUSTOMER',
     @level2type = N'COLUMN', @level2name = N'custNum';
@@ -512,7 +530,7 @@ EXEC sys.sp_addextendedproperty
     @level2type = N'COLUMN', @level2name = N'ordId';
 
 EXEC sys.sp_addextendedproperty
-    @name = N'MS_Description', @value = N'消费人员编号，用来关联人员档案。',
+    @name = N'MS_Description', @value = N'消费人员 ID，用来关联人员档案。',
     @level0type = N'SCHEMA', @level0name = N'dbo',
     @level1type = N'TABLE', @level1name = N'CANTEEN_ORDER',
     @level2type = N'COLUMN', @level2name = N'custId';
@@ -671,7 +689,7 @@ EXEC sys.sp_addextendedproperty
     @level2type = N'COLUMN', @level2name = N'rechargeId';
 
 EXEC sys.sp_addextendedproperty
-    @name = N'MS_Description', @value = N'入账人员编号，用来关联人员档案。',
+    @name = N'MS_Description', @value = N'入账人员 ID，用来关联人员档案。',
     @level0type = N'SCHEMA', @level0name = N'dbo',
     @level1type = N'TABLE', @level1name = N'CANTEEN_RECHARGE',
     @level2type = N'COLUMN', @level2name = N'custId';
@@ -782,7 +800,7 @@ EXEC sys.sp_addextendedproperty
     @level2type = N'COLUMN', @level2name = N'ordId';
 
 EXEC sys.sp_addextendedproperty
-    @name = N'MS_Description', @value = N'退款关联的人员编号。',
+    @name = N'MS_Description', @value = N'退款关联的人员 ID。',
     @level0type = N'SCHEMA', @level0name = N'dbo',
     @level1type = N'TABLE', @level1name = N'CANTEEN_REFUND',
     @level2type = N'COLUMN', @level2name = N'custId';
@@ -857,13 +875,13 @@ GO
 
 -- CANTEEN_SUBSIDY_HISTORY
 EXEC sys.sp_addextendedproperty
-    @name = N'MS_Description', @value = N'补贴归属月份，格式为 yyyy-MM，与人员编号共同组成主键。',
+    @name = N'MS_Description', @value = N'补贴归属月份，格式为 yyyy-MM，与人员 ID 共同组成主键。',
     @level0type = N'SCHEMA', @level0name = N'dbo',
     @level1type = N'TABLE', @level1name = N'CANTEEN_SUBSIDY_HISTORY',
     @level2type = N'COLUMN', @level2name = N'Month';
 
 EXEC sys.sp_addextendedproperty
-    @name = N'MS_Description', @value = N'被核对人员的编号，与月份共同组成主键。',
+    @name = N'MS_Description', @value = N'被核对人员的 ID，与月份共同组成主键。',
     @level0type = N'SCHEMA', @level0name = N'dbo',
     @level1type = N'TABLE', @level1name = N'CANTEEN_SUBSIDY_HISTORY',
     @level2type = N'COLUMN', @level2name = N'custId';
@@ -974,6 +992,75 @@ EXEC sys.sp_addextendedproperty
     @name = N'MS_Description', @value = N'记录录入人所属顶级部门的标签。',
     @level0type = N'SCHEMA', @level0name = N'dbo',
     @level1type = N'TABLE', @level1name = N'CANTEEN_SUBSIDY_HISTORY',
+    @level2type = N'COLUMN', @level2name = N'DeptTopTag';
+
+GO
+
+-- CANTEEN_SUBSIDY_LEAVE
+EXEC sys.sp_addextendedproperty
+    @name = N'MS_Description', @value = N'补贴归属月份，格式为 yyyy-MM，与人员 ID 共同组成主键。',
+    @level0type = N'SCHEMA', @level0name = N'dbo',
+    @level1type = N'TABLE', @level1name = N'CANTEEN_SUBSIDY_LEAVE',
+    @level2type = N'COLUMN', @level2name = N'Month';
+
+EXEC sys.sp_addextendedproperty
+    @name = N'MS_Description', @value = N'被核对人员的 ID，与月份共同组成主键。',
+    @level0type = N'SCHEMA', @level0name = N'dbo',
+    @level1type = N'TABLE', @level1name = N'CANTEEN_SUBSIDY_LEAVE',
+    @level2type = N'COLUMN', @level2name = N'custId';
+
+EXEC sys.sp_addextendedproperty
+    @name = N'MS_Description', @value = N'人工填写的请假天数。0 表示不扣减，空值沿用考勤。',
+    @level0type = N'SCHEMA', @level0name = N'dbo',
+    @level1type = N'TABLE', @level1name = N'CANTEEN_SUBSIDY_LEAVE',
+    @level2type = N'COLUMN', @level2name = N'ManualLeaveDays';
+
+EXEC sys.sp_addextendedproperty
+    @name = N'MS_Description', @value = N'考勤同步的请假天数，未同步时为空。',
+    @level0type = N'SCHEMA', @level0name = N'dbo',
+    @level1type = N'TABLE', @level1name = N'CANTEEN_SUBSIDY_LEAVE',
+    @level2type = N'COLUMN', @level2name = N'AttendanceLeaveDays';
+
+EXEC sys.sp_addextendedproperty
+    @name = N'MS_Description', @value = N'记录补充说明。',
+    @level0type = N'SCHEMA', @level0name = N'dbo',
+    @level1type = N'TABLE', @level1name = N'CANTEEN_SUBSIDY_LEAVE',
+    @level2type = N'COLUMN', @level2name = N'Remark';
+
+EXEC sys.sp_addextendedproperty
+    @name = N'MS_Description', @value = N'记录录入人或同步程序的标识。',
+    @level0type = N'SCHEMA', @level0name = N'dbo',
+    @level1type = N'TABLE', @level1name = N'CANTEEN_SUBSIDY_LEAVE',
+    @level2type = N'COLUMN', @level2name = N'InputStaId';
+
+EXEC sys.sp_addextendedproperty
+    @name = N'MS_Description', @value = N'记录录入人或同步程序的名称。',
+    @level0type = N'SCHEMA', @level0name = N'dbo',
+    @level1type = N'TABLE', @level1name = N'CANTEEN_SUBSIDY_LEAVE',
+    @level2type = N'COLUMN', @level2name = N'InputStaName';
+
+EXEC sys.sp_addextendedproperty
+    @name = N'MS_Description', @value = N'记录录入人所在部门的 ID。',
+    @level0type = N'SCHEMA', @level0name = N'dbo',
+    @level1type = N'TABLE', @level1name = N'CANTEEN_SUBSIDY_LEAVE',
+    @level2type = N'COLUMN', @level2name = N'InputStaDeptId';
+
+EXEC sys.sp_addextendedproperty
+    @name = N'MS_Description', @value = N'记录录入人所在部门的名称。',
+    @level0type = N'SCHEMA', @level0name = N'dbo',
+    @level1type = N'TABLE', @level1name = N'CANTEEN_SUBSIDY_LEAVE',
+    @level2type = N'COLUMN', @level2name = N'InputStaDeptName';
+
+EXEC sys.sp_addextendedproperty
+    @name = N'MS_Description', @value = N'整条记录的软删除标记，清空人工值不会删除考勤。',
+    @level0type = N'SCHEMA', @level0name = N'dbo',
+    @level1type = N'TABLE', @level1name = N'CANTEEN_SUBSIDY_LEAVE',
+    @level2type = N'COLUMN', @level2name = N'DelFlag';
+
+EXEC sys.sp_addextendedproperty
+    @name = N'MS_Description', @value = N'记录录入人所属顶级部门的标签。',
+    @level0type = N'SCHEMA', @level0name = N'dbo',
+    @level1type = N'TABLE', @level1name = N'CANTEEN_SUBSIDY_LEAVE',
     @level2type = N'COLUMN', @level2name = N'DeptTopTag';
 
 GO

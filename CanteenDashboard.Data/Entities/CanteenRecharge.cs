@@ -12,7 +12,7 @@ public class CanteenRecharge : BusinessRow
     [Column("rechargeId", TypeName = "nvarchar(64)", Order = 1)]
     public string RechargeId { get; set; } = string.Empty;
 
-    // 入账人员编号，用来关联人员档案。
+    // 入账人员 ID，用来关联人员档案。
     [Column("custId", TypeName = "bigint", Order = 2)]
     public long? CustId { get; set; }
 
@@ -40,7 +40,7 @@ public class CanteenRecharge : BusinessRow
     [Column("tradeType", TypeName = "int", Order = 8)]
     public int TradeType { get; set; }
 
-    // 入账处理状态，值为 2 表示成功。
+    // 充值状态。2 表示成功，3 表示已退款或已撤销。
     [Column("rechargeState", TypeName = "int", Order = 9)]
     public int RechargeState { get; set; }
 

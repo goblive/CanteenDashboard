@@ -33,5 +33,7 @@ export function columns(fields) {
 export const people = [['custName', '姓名'], ['custNum', '工号'], ['psnTypeName', '人员类别'], ['orgFullName', '组织']]
 // 订单表共用的地点、餐别和菜品列。
 export const place = [['canteenName', '食堂', null, ''], ['shopstallName', '档口'], ['intervalName', '餐别'], ['detailList', '菜品明细']]
+// 两个看板共用充值单的类型、状态和原单金额。
+export const rechargeFields = [['tradeType', '入账类型', 'tradeType'], ['rechargeState', '充值状态', 'rechargeState'], ['amount', '金额（元）', 'money']]
 // 充值类型选项。id 由接口识别，name 用于页面显示。
 export const rechargeTypes = [{ id: '1', name: '个人充值' }, { id: '2', name: '餐补到账' }]

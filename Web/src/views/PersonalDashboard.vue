@@ -1,14 +1,14 @@
 <template>
   <div>
     <nav class="subnav" aria-label="个人看板分类">
-      <button :aria-pressed="tab==='orders'" @click="open('orders')">消费明细</button>
-      <button :aria-pressed="tab==='recharges'" @click="open('recharges')">充值明细</button>
+      <button :aria-pressed="tab==='orders'" @click="openPersonalTab('orders')">消费明细</button>
+      <button :aria-pressed="tab==='recharges'" @click="openPersonalTab('recharges')">充值明细</button>
     </nav>
     <!-- 查找人员后用人员 ID 查询，姓名相同的人可通过工号区分。 -->
-    <form class="filters identity" @submit.prevent="findPeople">
+    <form class="filters identity" @submit.prevent="queryPersonnel">
       <label class="field">查看人员<input v-model.trim="keyword" type="search" placeholder="姓名或工号"></label>
       <button class="action">查找人员</button>
-      <label class="field">人员列表<select v-model="selectedCustId" @change="personChanged">
+      <label class="field">人员列表<select v-model="selectedCustId" @change="onCustomerChange">
         <option value="">请选择人员</option><option v-for="person in people" :key="person.custId" :value="person.custId">
           {{person.custName || '—'}} · {{person.custNum || '—'}} · {{person.orgFullName || '—'}}
         </option>
@@ -19,7 +19,8 @@
       <dl class="metric"><dt>个人钱包余额（元）</dt><dd>{{money(wallet.walletBal)}}</dd></dl>
       <dl class="metric"><dt>补贴钱包余额（元）</dt><dd>{{money(wallet.subsidyBal)}}</dd></dl>
     </div>
-    <filters v-model="draft" dates :canteens="tab==='orders'?canteens:null" :types="tab==='recharges'?rechargeTypes:null" :busy="busy" @query="query" @reset="reset"/>
+    <filters v-model="draft" dates :canteens="tab==='orders'?canteens:null" :types="tab==='recharges'?rechargeTypes:null"
+      :busy="busy" @query="applyPersonalFilters" @reset="resetPersonalFilters"/>
     <p v-if="error" class="notice error" role="alert">{{error}}</p>
     <p v-if="!selectedCustId" class="notice snapshot">请选择要查看的人员。</p>
     <results-panel v-else :title="tab==='orders'?'消费订单':'入账记录'" :columns="tableColumns" :rows="rows"
@@ -29,7 +30,7 @@
 
 <script>
 import { postQuery } from '../api'
-import { columns, defaults, money, place, rechargeTypes } from '../display'
+import { columns, defaults, money, place, rechargeFields, rechargeTypes } from '../display'
 import Filters from '../components/Filters.vue'
 import ResultsPanel from '../components/ResultsPanel.vue'
 
@@ -43,7 +44,7 @@ const queryPaths = {
 const orderColumns = columns([['payTime', '消费时间', 'time'], ...place, ['realAmount', '消费（元）', 'money'],
   ['refundAmount', '退款（元）', 'money']])
 // 个人充值明细表的表头、数据字段和显示格式。
-const rechargeColumns = columns([['tradeTime', '入账时间', 'time'], ['tradeType', '入账类型', 'tradeType'], ['amount', '金额（元）', 'money']])
+const rechargeColumns = columns([['tradeTime', '入账时间', 'time'], ...rechargeFields])
 
 export default {
   // 当前页面注册的筛选和分页结果组件。
@@ -65,7 +66,7 @@ export default {
       applied: {},
       // 用于查找人员的姓名或工号。
       keyword: '',
-      // 选中的人员编号，用来查这个人的数据。
+      // 选中的人员 ID，用来查这个人的数据。
       selectedCustId: '',
       // 搜索得到的候选人员列表。
       people: [],
@@ -99,53 +100,53 @@ export default {
   },
   watch: {
     // 开始或结束日期变化时，刷新本人订单中的地点选项。
-    'draft.from': 'dateChanged',
-    'draft.to': 'dateChanged'
+    'draft.from': 'onPersonalDateChange',
+    'draft.to': 'onPersonalDateChange'
   },
   // 进入个人看板时，读取首批候选人员，并报告当前标签页的数据来源。
   created() {
-    this.findPeople()
-    this.reportSources()
+    this.queryPersonnel()
+    this.reportPersonalSources()
   },
   methods: {
     // 把共用金额格式化方法提供给模板中的两个钱包。
     money,
     // 告知根组件，当前页面的入库时间依赖哪些模块。
-    reportSources() {
+    reportPersonalSources() {
       this.$emit('sources', this.tab === 'orders' ? ['orders', 'refunds', 'balances'] : ['recharges', 'balances'])
     },
     // 切换到消费或充值标签，从默认条件开始查询。
-    open(tab) {
+    openPersonalTab(tab) {
       if (tab === this.tab) return
       this.tab = tab
-      this.reportSources()
-      this.reset()
+      this.reportPersonalSources()
+      this.resetPersonalFilters()
     },
     // 按姓名或工号查询人员。只返回一人时自动选中。
-    async findPeople() {
+    async queryPersonnel() {
       this.error = ''
       try {
         this.people = await postQuery('dashboard/query-personnel', { keyword: this.keyword })
         this.selectedCustId = this.people.length === 1 ? this.people[0].custId : ''
-        this.personChanged()
+        this.onCustomerChange()
       } catch (error) {
         this.error = error.message
       }
     },
     // 切换人员后，清空上一人的余额和食堂选择，再读取新人员数据。
-    personChanged() {
+    onCustomerChange() {
       this.wallet = {}
       this.draft.canteenId = ''
-      this.loadCanteens()
-      this.query()
+      this.loadPersonalCanteens()
+      this.applyPersonalFilters()
     },
     // 日期变化后，清空原来的食堂选择并刷新选项。
-    dateChanged() {
+    onPersonalDateChange() {
       this.draft.canteenId = ''
-      this.loadCanteens()
+      this.loadPersonalCanteens()
     },
     // 从当前人员在选定日期范围内的消费订单提取食堂和超市。
-    async loadCanteens() {
+    async loadPersonalCanteens() {
       const request = ++this.canteenRequest
       if (this.tab !== 'orders' || !this.selectedCustId || this.draft.from > this.draft.to) {
         this.canteens = []
@@ -161,20 +162,20 @@ export default {
       }
     },
     // 恢复默认筛选条件，再请求新选项和当前列表。
-    reset() {
+    resetPersonalFilters() {
       this.draft = defaults(this.today)
-      this.loadCanteens()
-      this.query()
+      this.loadPersonalCanteens()
+      this.applyPersonalFilters()
     },
     // 将编辑中的筛选条件记录为本次查询条件，从第一页开始。
-    query() {
+    applyPersonalFilters() {
       this.applied = { ...this.draft }
       this.setPageIndex(1)
     },
     // 设置页码并按已确认的条件读取数据。
     setPageIndex(pageIndex) {
       this.pageIndex = pageIndex
-      this.load()
+      this.pageQueryPersonalRecords()
     },
     // 更新每页条数后回到第一页。
     setPageSize(pageSize) {
@@ -182,7 +183,7 @@ export default {
       this.setPageIndex(1)
     },
     // 读取当前人员的明细列表和两个钱包余额。
-    async load() {
+    async pageQueryPersonalRecords() {
       const request = ++this.requestId
       this.rows = []
       this.totalNum = 0

@@ -16,7 +16,7 @@ public class CanteenRefund : BusinessRow
     [Column("ordId", TypeName = "nvarchar(64)", Order = 2)]
     public string OrdId { get; set; } = string.Empty;
 
-    // 退款关联的人员编号。
+    // 退款关联的人员 ID。
     [Column("custId", TypeName = "bigint", Order = 3)]
     public long? CustId { get; set; }
 

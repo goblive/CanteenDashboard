@@ -1,14 +1,14 @@
 <template>
   <div>
     <nav class="subnav" aria-label="管理者看板分类">
-      <button v-for="item in tabs" :key="item.id" :aria-pressed="tab===item.id" @click="open(item.id)">{{item.label}}</button>
+      <button v-for="item in tabs" :key="item.id" :aria-pressed="tab===item.id" @click="openManagerTab(item.id)">{{item.label}}</button>
     </nav>
 
     <!-- 餐补使用单独的组件，负责自己的查询和确认流程。 -->
     <subsidy-panel v-if="tab==='subsidies'" :today="today" :version="version"/>
     <template v-else>
       <filters v-model="draft" dates :keyword-label="tab==='summary'?null:'人员'" :canteens="usesCanteens?canteens:null"
-        :types="tab==='recharges'?rechargeTypes:null" :busy="busy" @query="query" @reset="reset"/>
+        :types="tab==='recharges'?rechargeTypes:null" :busy="busy" @query="applyManagerFilters" @reset="resetManagerFilters"/>
       <p v-if="error" class="notice error" role="alert">{{error}}</p>
       <p v-if="busy" class="notice snapshot" role="status">正在读取本地数据…</p>
 
@@ -45,7 +45,7 @@
 
 <script>
 import { postQuery } from '../api'
-import { columns, defaults, money, people, place, rechargeTypes } from '../display'
+import { columns, defaults, money, people, place, rechargeFields, rechargeTypes } from '../display'
 import Filters from '../components/Filters.vue'
 import ResultTable from '../components/ResultTable.vue'
 import ResultsPanel from '../components/ResultsPanel.vue'
@@ -69,7 +69,7 @@ const summaryColumns = columns([['canteenName', '食堂', null, ''], ['shopstall
 const orderColumns = columns([['payTime', '支付时间', 'time'], ...people, ...place, ['totalAmount', '订单金额（元）', 'money'],
   ['realAmount', '实付金额（元）', 'money'], ['refundAmount', '退款金额（元）', 'money']])
 // 管理者充值记录表的表头、数据字段和显示格式。
-const rechargeColumns = columns([['tradeTime', '入账时间', 'time'], ...people, ['tradeType', '入账类型', 'tradeType'], ['amount', '金额（元）', 'money']])
+const rechargeColumns = columns([['tradeTime', '入账时间', 'time'], ...people, ...rechargeFields])
 // 各标签页依赖的同步模块，供顶栏展示入库时间。
 const sources = { summary: ['orders', 'refunds'], transactions: ['orders', 'refunds', 'customers'],
   recharges: ['recharges', 'customers'], subsidies: ['orders', 'customers'] }
@@ -140,46 +140,46 @@ export default {
   },
   watch: {
     // 任一查询日期修改时，更新该时间范围内的食堂选项。
-    'draft.from': 'dateChanged',
-    'draft.to': 'dateChanged',
+    'draft.from': 'onManagerDateChange',
+    'draft.to': 'onManagerDateChange',
     // 根组件更新版本号时，用入库后的数据刷新当前标签页。
     version() {
       if (this.tab === 'subsidies') return
-      this.loadCanteens()
-      this.load()
+      this.loadOrderCanteens()
+      this.loadManagerTab()
     }
   },
   // 首次进入页面时，报告数据来源并读取默认日期内的消费汇总。
   created() {
     this.$emit('sources', sources[this.tab])
-    this.loadCanteens()
-    this.query()
+    this.loadOrderCanteens()
+    this.applyManagerFilters()
   },
   methods: {
     // 用同一个金额格式化函数展示各面板的金额。
     money,
     // 切换标签页，通知顶栏更换同步模块并清空旧查询。
-    open(tab) {
+    openManagerTab(tab) {
       if (tab === this.tab) return
       this.tab = tab
       // 递增请求编号，使上一个标签页未返回的查询结果失效。
       this.loadId++
       this.$emit('sources', sources[tab])
-      if (tab !== 'subsidies') this.reset()
+      if (tab !== 'subsidies') this.resetManagerFilters()
     },
     // 恢复默认日期和筛选值，并重新读取选项、列表。
-    reset() {
+    resetManagerFilters() {
       this.draft = defaults(this.today)
-      this.loadCanteens()
-      this.query()
+      this.loadOrderCanteens()
+      this.applyManagerFilters()
     },
     // 日期变化后清空旧食堂选项值，再按新范围查询可选地点。
-    dateChanged() {
+    onManagerDateChange() {
       this.draft.canteenId = ''
-      this.loadCanteens()
+      this.loadOrderCanteens()
     },
     // 按当前日期范围，从消费订单提取食堂和超市下拉选项。
-    async loadCanteens() {
+    async loadOrderCanteens() {
       const request = ++this.canteenRequest
       if (!this.usesCanteens || this.draft.from > this.draft.to) return
       try {
@@ -191,14 +191,14 @@ export default {
       }
     },
     // 确认表单内容作为查询条件，并从第一页开始。
-    query() {
+    applyManagerFilters() {
       this.applied = { ...this.draft }
       this.setPageIndex(1)
     },
     // 更新页码，继续使用上次提交的条件查询。
     setPageIndex(pageIndex) {
       this.pageIndex = pageIndex
-      this.load()
+      this.loadManagerTab()
     },
     // 更新每页条数，从第一页重新读取。
     setPageSize(pageSize) {
@@ -206,7 +206,7 @@ export default {
       this.setPageIndex(1)
     },
     // 根据当前标签页加载消费汇总或明细记录。
-    async load() {
+    async loadManagerTab() {
       const request = ++this.loadId
       this.busy = true
       this.error = ''

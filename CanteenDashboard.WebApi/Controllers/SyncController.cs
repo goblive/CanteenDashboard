@@ -10,7 +10,7 @@ public class SyncController : ControllerBase
 {
     // 列出同步弹窗可勾选的模块。
     [HttpPost("query-available-modules")]
-    public IActionResult QueryAvailableSyncModules()
+    public IActionResult QuerySyncModules()
     {
         return Ok(SyncService.Modules);
     }
@@ -21,8 +21,8 @@ public class SyncController : ControllerBase
     {
         try
         {
-            // Run 返回空值表示已有一次同步在运行。
-            var results = sync.Run(modules);
+            // 返回空值表示已有同步任务在运行。
+            var results = sync.RunSelectedSyncModules(modules);
             return results == null ? Conflict(new ErrorResponse("已有同步正在运行。")) : Ok(results);
         }
         catch (ArgumentException error)

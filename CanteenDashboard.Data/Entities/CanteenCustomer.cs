@@ -10,16 +10,16 @@ public class CanteenCustomer : BusinessRow
     // Open 人员档案里的内置游客编号。
     internal const long BuiltInVisitorCustId = -1;
 
-    // 人员编号（custId）。这是人员表主键，也是订单、充值和余额关联人员的依据。
+    // 人员 ID（custId），是人员表主键，用于关联订单、充值和余额。
     [Key]
     [Column("custId", TypeName = "bigint", Order = 1)]
     public long CustId { get; set; }
 
-    // 第三方系统的人员编号，供外部系统对应同一人员。
+    // 第三方人员 ID（custThirdId），用于匹配外部系统中的同一人员。
     [Column("custThirdId", TypeName = "nvarchar(64)", Order = 2)]
     public string? CustThirdId { get; set; }
 
-    // 人员编号中的业务工号，供列表显示和按工号搜索。
+    // 人员编号，用于列表显示和搜索。
     [Column("custNum", TypeName = "nvarchar(64)", Order = 3)]
     public string? CustNum { get; set; }
 

@@ -17,7 +17,7 @@ public class DashboardRepository
     }
 
     // 建立已支付消费订单的公共查询，供汇总、明细和餐补使用。
-    public IQueryable<CanteenOrder> PaidOrders()
+    public IQueryable<CanteenOrder> QueryPaidOrders()
     {
         // AsNoTracking 表示只读取结果，EF 不需要记录这些实体的改动。
         return from order in db.Orders.AsNoTracking()
@@ -26,11 +26,12 @@ public class DashboardRepository
     }
 
     // 按支付时间筛选已支付订单，并按需限定食堂或人员。
-    private IQueryable<CanteenOrder> OrdersBetween(DateTime start, DateTime end, string? canteenId = null, long? custId = null)
+    private IQueryable<CanteenOrder> QueryPaidOrdersByDate(DateTime start, DateTime end,
+        string? canteenId = null, long? custId = null)
     {
         // 起止时间都参与筛选。筛选参数为空时，包含所有对应的记录。
         bool anyCanteen = string.IsNullOrEmpty(canteenId);
-        return from order in PaidOrders()
+        return from order in QueryPaidOrders()
                where order.PayTime >= start && order.PayTime <= end
                    && (anyCanteen || order.CanteenId == canteenId)
                    && (custId == null || order.CustId == custId)
@@ -38,10 +39,10 @@ public class DashboardRepository
     }
 
     // 从指定日期范围的订单提取食堂和超市选项。传入人员 ID 时只看此人的订单。
-    public List<CanteenOption> OrderCanteens(DateTime start, DateTime end, long? custId)
+    public List<CanteenOption> QueryOrderCanteens(DateTime start, DateTime end, long? custId)
     {
         // 有 ID 和名称的地点才进入下拉。按 ID 分组，每个地点只显示一次。
-        var query = from order in OrdersBetween(start, end, custId: custId)
+        var query = from order in QueryPaidOrdersByDate(start, end, custId: custId)
                     where order.CanteenId != null && order.CanteenName != null && order.CanteenName.Trim() != ""
                     group order.CanteenName by order.CanteenId into names
                     orderby names.Max(), names.Key
@@ -50,25 +51,25 @@ public class DashboardRepository
     }
 
     // 按食堂和档口累计订单实付金额、订单笔数。
-    public List<PlaceTotal> OrderTotals(DateTime start, DateTime end, string? canteenId)
+    public List<StallTransactionTotals> QueryStallOrderTotals(DateTime start, DateTime end, string? canteenId)
     {
-        var query = from order in OrdersBetween(start, end, canteenId)
+        var query = from order in QueryPaidOrdersByDate(start, end, canteenId)
                     group order by new { order.CanteenId, order.ShopstallId } into rows
-                    select new PlaceTotal(rows.Key.CanteenId, rows.Key.ShopstallId,
+                    select new StallTransactionTotals(rows.Key.CanteenId, rows.Key.ShopstallId,
                         rows.Max(row => row.CanteenName), rows.Max(row => row.ShopstallName),
                         rows.Sum(row => row.RealAmount), 0, rows.Count());
         return query.ToList();
     }
 
     // 按退款申请时间累计退款金额，并从原订单取得食堂和档口。
-    public List<PlaceTotal> RefundTotals(DateTime start, DateTime end, string? canteenId)
+    public List<StallTransactionTotals> QueryStallRefundTotals(DateTime start, DateTime end, string? canteenId)
     {
         bool anyCanteen = string.IsNullOrEmpty(canteenId);
 
         // 先按退款申请时间查询明细，食堂和档口取自原订单。
         var refundDetails = (
             from refund in db.Refunds.AsNoTracking()
-            join order in PaidOrders() on refund.OrdId equals order.OrdId
+            join order in QueryPaidOrders() on refund.OrdId equals order.OrdId
             where !refund.DelFlag && refund.ApplyTime >= start && refund.ApplyTime <= end
                 && (anyCanteen || order.CanteenId == canteenId)
             select new
@@ -82,7 +83,7 @@ public class DashboardRepository
 
         var refundsByPlace = refundDetails.GroupBy(row => new { row.CanteenId, row.ShopstallId });
 
-        return refundsByPlace.Select(rows => new PlaceTotal(
+        return refundsByPlace.Select(rows => new StallTransactionTotals(
             rows.Key.CanteenId,
             rows.Key.ShopstallId,
             rows.Max(row => row.CanteenName),
@@ -93,17 +94,17 @@ public class DashboardRepository
     }
 
     // 按支付日期累计每天的实付金额，供消费汇总图表展示。
-    public List<DailyAmount> DailyTotals(DateTime start, DateTime end, string? canteenId)
+    public List<DailyConsumptionAmount> QueryDailyConsumption(DateTime start, DateTime end, string? canteenId)
     {
-        var query = from order in OrdersBetween(start, end, canteenId)
+        var query = from order in QueryPaidOrdersByDate(start, end, canteenId)
                     group order.RealAmount by order.PayTime.Date into amounts
                     orderby amounts.Key
-                    select new DailyAmount(amounts.Key, amounts.Sum());
+                    select new DailyConsumptionAmount(amounts.Key, amounts.Sum());
         return query.ToList();
     }
 
     // 按订单分页读取消费明细，并把同一订单的退款金额汇总到该行。
-    public PageResult<OrderRow> Orders(DateTime start, DateTime end, string? canteenId, long? custId,
+    public PageResult<ConsumptionRecord> PageQueryConsumption(DateTime start, DateTime end, string? canteenId, long? custId,
         string? keyword, int pageIndex, int pageSize)
     {
         var customers = from row in db.Customers.AsNoTracking()
@@ -111,10 +112,10 @@ public class DashboardRepository
                         select row;
 
         // 左连接保留未匹配到人员档案的订单，姓名和工号可以用订单自带的内容。
-        var query = from order in OrdersBetween(start, end, canteenId, custId)
+        var query = from order in QueryPaidOrdersByDate(start, end, canteenId, custId)
                     join customer in customers on order.CustId equals customer.CustId into people
                     from customer in people.DefaultIfEmpty()
-                    select new OrderRow
+                    select new ConsumptionRecord
                     {
                         OrdId = order.OrdId,
                         PayTime = order.PayTime,
@@ -140,7 +141,7 @@ public class DashboardRepository
 
         // 按支付时间倒序，同一秒的订单再按 ID 排序，保证分页顺序稳定。
         var sorted = from row in query orderby row.PayTime descending, row.OrdId descending select row;
-        var result = sorted.ReadPage(pageIndex, pageSize);
+        var result = sorted.PageQuery(pageIndex, pageSize);
         if (result.Result.Count == 0) return result;
 
         // 只查当前页的订单退款，一次查询完成每个订单的退款分组。
@@ -164,13 +165,14 @@ public class DashboardRepository
         return result;
     }
 
-    // 分页读取成功入账的个人充值和餐补记录。
-    public PageResult<RechargeRow> Recharges(DateTime start, DateTime end, long? custId, string? keyword,
+    // 分页读取个人充值和餐补记录，保留已退款或已撤销的原充值单。
+    public PageResult<RechargeRow> PageQueryRecharge(DateTime start, DateTime end, long? custId, string? keyword,
         int? tradeType, int pageIndex, int pageSize)
     {
-        // 入账类型 1 是个人充值，类型 2 是餐补到账。RechargeState 为 2 表示成功。
+        // 充值状态 2 表示成功，3 表示已退款或已撤销。
         var recharges = from row in db.Recharges.AsNoTracking()
-                        where !row.DelFlag && row.RechargeState == 2 && (row.TradeType == 1 || row.TradeType == 2)
+                        where !row.DelFlag && (row.RechargeState == 2 || row.RechargeState == 3)
+                            && (row.TradeType == 1 || row.TradeType == 2)
                             && row.TradeTime >= start && row.TradeTime <= end
                             && (custId == null || row.CustId == custId)
                             && (!tradeType.HasValue || row.TradeType == tradeType)
@@ -189,12 +191,12 @@ public class DashboardRepository
                     orderby recharge.TradeTime descending, recharge.RechargeId descending
                     select new RechargeRow(recharge.TradeTime, custName, custNum, customer.PsnTypeName,
                         customer.OrgFullName ?? recharge.OrgFullName, recharge.TradeType,
-                        recharge.Amount);
-        return query.ReadPage(pageIndex, pageSize);
+                        recharge.RechargeState, recharge.Amount);
+        return query.PageQuery(pageIndex, pageSize);
     }
 
     // 按姓名或工号查找在用人员，返回个人看板的候选列表。
-    public List<PersonOption> People(string? keyword)
+    public List<PersonOption> QueryPersonnel(string? keyword)
     {
         bool noKeyword = string.IsNullOrEmpty(keyword);
         // 工号完全匹配的项排最前，最多回传 25 条候选。
@@ -208,7 +210,7 @@ public class DashboardRepository
     }
 
     // 从人员档案读取指定人员的两个钱包余额。
-    public WalletView? Wallet(long custId)
+    public WalletView? QueryWalletBalances(long custId)
     {
         var query = from row in db.Customers.AsNoTracking()
                     where row.CustId == custId && !row.DelFlag && (row.CustState ?? 1) == 1
@@ -217,16 +219,16 @@ public class DashboardRepository
     }
 
     // 读取各同步模块的最近成功时间和失败标记，供页面显示。
-    public List<SyncNote> SyncNotes()
+    public List<ModuleSyncStatus> QueryModuleSyncStatus()
     {
         var query = from row in db.SyncStates.AsNoTracking()
                     where !row.DelFlag
-                    select new SyncNote(row.Dataset, row.LastSuccess, row.LastError != null);
+                    select new ModuleSyncStatus(row.Dataset, row.LastSuccess, row.LastError != null);
         return query.ToList();
     }
 
     // 从人员档案按组织 ID 去重，生成餐补核对的组织筛选项。
-    public List<OrgOption> Organizations()
+    public List<OrgOption> QueryOrgOptions()
     {
         var query = from row in db.Customers.AsNoTracking()
                     where !row.DelFlag && row.OrgId != null && row.CustId != CanteenCustomer.BuiltInVisitorCustId
@@ -237,7 +239,7 @@ public class DashboardRepository
     }
 
     // 从设备列表提取所属地点，作为设备页的食堂和超市筛选项。
-    public List<CanteenOption> DeviceCanteens()
+    public List<CanteenOption> QueryDeviceCanteens()
     {
         var query = from row in db.Devices.AsNoTracking()
                     where !row.DelFlag && row.CanteenId != null && row.CanteenName != null
@@ -248,8 +250,8 @@ public class DashboardRepository
     }
 
     // 按名称或编号、地点和通讯状态查询设备，并分页返回。
-    public PageResult<DeviceRow> Devices(DateTime fresh, string? keyword, string? canteenId, string? communicationStatusFilter,
-        int pageIndex, int pageSize)
+    public PageResult<DeviceStatusRow> PageQueryDeviceStatus(DateTime fresh, string? keyword, string? canteenId,
+        string? communicationStatusFilter, int pageIndex, int pageSize)
     {
         bool noKeyword = string.IsNullOrEmpty(keyword);
         bool anyCanteen = string.IsNullOrEmpty(canteenId);
@@ -263,8 +265,9 @@ public class DashboardRepository
                         : row.SampledAt >= fresh && row.OnlineState == 2 ? "离线" : "状态未知"
                     where anyState || communicationStatus == communicationStatusFilter
                     orderby row.DeviceName, row.DeviceId
-                    select new DeviceRow(row.DeviceName, row.DeviceNum, row.CanteenName, row.ShopstallName, communicationStatus, row.SampledAt);
-        return query.ReadPage(pageIndex, pageSize);
+                    select new DeviceStatusRow(row.DeviceName, row.DeviceNum, row.CanteenName,
+                        row.ShopstallName, communicationStatus, row.SampledAt);
+        return query.PageQuery(pageIndex, pageSize);
     }
 
     // 按单汇总的退款。OrdId 是原订单编号，RefundAmount 是累计退款金额，单位为分。

@@ -21,7 +21,7 @@ public class DashboardFilter
     // 选中的组织编号，用于筛选餐补核对和历史餐补名单。
     public string? OrgId { get; set; }
 
-    // 个人看板选中的人员编号。余额、消费和充值都用它匹配人员。
+    // 个人看板选中的人员 ID。余额、消费和充值都用它匹配人员。
     public long? CustId { get; set; }
 
     // 历史餐补的归属月份，格式为 yyyy-MM。上月核对由服务层确定月份。
@@ -82,7 +82,7 @@ public class DashboardFilter
     }
 
     // 把页面传来的 TradeType 转为查询用的整数。值为空时查询全部支持的入账类型。
-    public int? GetTradeType()
+    public int? GetRechargeTradeType()
     {
         if (TradeType == "1") return 1;
         if (TradeType == "2") return 2;

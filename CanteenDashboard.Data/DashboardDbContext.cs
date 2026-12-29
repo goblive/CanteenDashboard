@@ -65,6 +65,15 @@ public class DashboardDbContext : DbContext
         }
     }
 
+    // 按月份和人员保存人工填写和考勤同步的请假天数。
+    public DbSet<CanteenSubsidyLeave> SubsidyLeaves
+    {
+        get
+        {
+            return Set<CanteenSubsidyLeave>();
+        }
+    }
+
     // 按月份和人员保存已确认的餐补结果。
     public DbSet<CanteenSubsidyHistory> SubsidyHistory
     {
@@ -86,9 +95,10 @@ public class DashboardDbContext : DbContext
     // 配置实体主键和常用查询索引，EF Core 建库时使用这些规则。
     protected override void OnModelCreating(ModelBuilder model)
     {
-        // 同一补贴月份内，每个人只保存一条核对结果。
+        // 同一补贴月份内，每个人各有一条请假记录和核对结果。
+        model.Entity<CanteenSubsidyLeave>().HasKey(nameof(CanteenSubsidyLeave.Month), nameof(CanteenSubsidyLeave.CustId));
         model.Entity<CanteenSubsidyHistory>().HasKey(nameof(CanteenSubsidyHistory.Month), nameof(CanteenSubsidyHistory.CustId));
-        // 人员编号和类别编号取自上游人员档案，由应用写入。
+        // 人员 ID 和类别编号取自上游人员档案，由应用写入。
         model.Entity<CanteenCustomer>().Property<long>(nameof(CanteenCustomer.CustId)).ValueGeneratedNever();
         model.Entity<CanteenSubsidyRate>().Property<string>(nameof(CanteenSubsidyRate.PsnType)).ValueGeneratedNever();
         // 给页面常用的人员、支付时间、就餐日期和入账时间筛选添加索引。

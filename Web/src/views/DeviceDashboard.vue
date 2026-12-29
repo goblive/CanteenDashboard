@@ -1,6 +1,7 @@
 <template>
   <div>
-    <filters v-model="draft" keyword-label="设备" :canteens="canteens" :types="states" type-field="communicationStatus" type-label="状态" :busy="busy" @query="query" @reset="reset"/>
+    <filters v-model="draft" keyword-label="设备" :canteens="canteens" :types="states"
+      type-field="communicationStatus" type-label="状态" :busy="busy" @query="applyDeviceFilters" @reset="resetDeviceFilters"/>
     <p v-if="error" class="notice error" role="alert">{{error}}</p>
     <results-panel title="消费终端" :columns="tableColumns" :rows="rows" :total-num="totalNum" :page-index="pageIndex" :page-size="pageSize"
       unit="台" :busy="busy" @page-index="setPageIndex" @page-size="setPageSize"/>
@@ -62,26 +63,26 @@ export default {
     this.$emit('sources', ['devices'])
     try {
       this.canteens = await post('dashboard/query-device-canteens')
-      this.query()
+      this.applyDeviceFilters()
     } catch (error) {
       this.error = error.message
     }
   },
   methods: {
     // 恢复默认筛选值并重新查询。
-    reset() {
+    resetDeviceFilters() {
       this.draft = defaults(this.today)
-      this.query()
+      this.applyDeviceFilters()
     },
     // 将表单当前值保存为正式查询条件，回到第一页。
-    query() {
+    applyDeviceFilters() {
       this.applied = { ...this.draft }
       this.setPageIndex(1)
     },
     // 切换页码并按已确认的条件重新请求列表。
     setPageIndex(pageIndex) {
       this.pageIndex = pageIndex
-      this.load()
+      this.pageQueryDeviceStatus()
     },
     // 更新每页条数。从第一页重新加载。
     setPageSize(pageSize) {
@@ -89,7 +90,7 @@ export default {
       this.setPageIndex(1)
     },
     // 从本地看板接口读取当前页的设备状态和总台数。
-    async load() {
+    async pageQueryDeviceStatus() {
       this.busy = true
       this.error = ''
       try {

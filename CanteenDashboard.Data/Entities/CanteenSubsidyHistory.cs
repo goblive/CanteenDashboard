@@ -7,11 +7,11 @@ namespace CanteenDashboard.Data.Entities;
 [Table("CANTEEN_SUBSIDY_HISTORY")]
 public class CanteenSubsidyHistory : BusinessRow
 {
-    // 补贴归属月份，格式为 yyyy-MM，与人员编号共同组成主键。
+    // 补贴归属月份，格式为 yyyy-MM，与人员 ID 共同组成主键。
     [Column("Month", TypeName = "char(7)", Order = 1)]
     public string Month { get; set; } = string.Empty;
 
-    // 被核对人员的编号，与月份共同组成主键。
+    // 被核对人员的 ID，与月份共同组成主键。
     [Column("custId", TypeName = "bigint", Order = 2)]
     public long CustId { get; set; }
 

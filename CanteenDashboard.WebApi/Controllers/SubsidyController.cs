@@ -20,16 +20,19 @@ public class SubsidyController : ControllerBase
 
     // 查询历史组织和确认核对都需要补贴归属月份。
     public record SubsidyMonthRequest(string Month);
+    // 沿用 leaveDays 参数写入人工值，null 表示恢复使用考勤天数。
+    public record ManualLeaveDaysRequest(string Month, long? CustId, decimal? LeaveDays);
     // 接收页面编辑过的人员类别和日补贴金额。
-    public record RatesRequest(List<RateInput> Rates);
+    public record SubsidyRatesRequest(List<SubsidyRateInput> Rates);
 
     // 根据 History 参数选择查询上月核对或已保存的历史。
     [HttpPost("query-reconciliation-records")]
-    public IActionResult QueryReconciliationRecords([FromBody] DashboardFilter filter)
+    public IActionResult PageQuerySubsidy([FromBody] DashboardFilter filter)
     {
         try
         {
-            return Ok(subsidy.Query(filter.Month, filter.TrimmedKeyword, filter.OrgId, filter.History, filter.PageIndex, filter.PageSize));
+            return Ok(subsidy.PageQuerySubsidy(filter.Month, filter.TrimmedKeyword, filter.OrgId,
+                filter.History, filter.PageIndex, filter.PageSize));
         }
         catch (ArgumentException error)
         {
@@ -40,19 +43,34 @@ public class SubsidyController : ControllerBase
 
     // 从所选月份的历史快照中取组织选项。
     [HttpPost("query-history-organization-options")]
-    public IActionResult QueryHistoryOrganizationOptions([FromBody] SubsidyMonthRequest input)
+    public IActionResult QuerySubsidyHistoryOrgs([FromBody] SubsidyMonthRequest input)
     {
-        var organizations = subsidy.HistoryOrganizations(input.Month);
+        var organizations = subsidy.QuerySubsidyHistoryOrgs(input.Month);
         return Ok(organizations);
+    }
+
+    // 保存上月单个人员的请假天数。
+    [HttpPost("save-leave-days")]
+    public IActionResult SaveManualLeaveDays([FromBody] ManualLeaveDaysRequest input)
+    {
+        try
+        {
+            subsidy.SaveManualLeaveDays(input.Month, input.CustId, input.LeaveDays);
+            return NoContent();
+        }
+        catch (ArgumentException error)
+        {
+            return BadRequest(new ErrorResponse(error.Message));
+        }
     }
 
     // 确认上月核对并保存快照，成功时返回 204。
     [HttpPost("confirm-reconciliation")]
-    public IActionResult ConfirmReconciliation([FromBody] SubsidyMonthRequest input)
+    public IActionResult ConfirmMonthlySubsidy([FromBody] SubsidyMonthRequest input)
     {
         try
         {
-            subsidy.Confirm(input.Month);
+            subsidy.ConfirmMonthlySubsidy(input.Month);
             return NoContent();
         }
         catch (ArgumentException error)
@@ -65,17 +83,17 @@ public class SubsidyController : ControllerBase
     [HttpPost("query-rates")]
     public IActionResult QuerySubsidyRates()
     {
-        var rates = subsidy.Rates();
+        var rates = subsidy.QuerySubsidyRates();
         return Ok(rates);
     }
 
     // 保存页面提交的日标准，金额以分为单位。
     [HttpPost("save-rates")]
-    public IActionResult SaveSubsidyRates([FromBody] RatesRequest input)
+    public IActionResult SaveSubsidyRates([FromBody] SubsidyRatesRequest input)
     {
         try
         {
-            subsidy.SaveRates(input.Rates);
+            subsidy.SaveSubsidyRates(input.Rates);
             return NoContent();
         }
         catch (ArgumentException error)

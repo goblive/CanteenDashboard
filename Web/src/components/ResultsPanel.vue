@@ -10,7 +10,12 @@
     </div>
     <p v-if="note" class="subsidy-note">{{note}}</p>
     <!-- 没有数据且已经显示说明时，隐藏空表格。分页事件继续传回页面组件。 -->
-    <result-table v-if="rows.length || !note" :columns="columns" :rows="rows" :title="title"/>
+    <result-table v-if="rows.length || !note" :columns="columns" :rows="rows" :title="title">
+      <!-- 页面可以按列名自定义单元格，其他列继续用表格的默认格式。 -->
+      <template v-for="(_, name) in $scopedSlots" v-slot:[name]="cell">
+        <slot :name="name" v-bind="cell"/>
+      </template>
+    </result-table>
     <page-bar :total-num="totalNum" :page-index="pageIndex" :page-size="pageSize" :busy="busy" @page-index="$emit('page-index', $event)" @page-size="$emit('page-size', $event)"/>
   </section>
 </template>

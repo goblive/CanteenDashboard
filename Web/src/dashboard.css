@@ -113,6 +113,8 @@ h2 { font-size: 17px; line-height: 1.4; }
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 16px 18px; }
 .table-wrap { overflow-x: auto; }
 .subsidy-note { padding: 0 18px 14px; color: var(--muted); font-size: 13px; }
+.leave-edit { display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 4px; padding: 3px 6px; margin: -3px -6px; color: var(--accent); background: transparent; font-variant-numeric: tabular-nums; }
+.leave-edit:hover, .leave-edit:focus-visible { background: var(--accent-light); }
 .subsidy-settings-actions { display: flex; padding: 14px 18px; border-top: 1px solid var(--line); }
 .subsidy-settings input { width: 120px; min-height: 36px; padding: 5px 8px; border: 1px solid #cbd8df; border-radius: 6px; }
 table { border-collapse: collapse; width: 100%; font-size: 14px; }

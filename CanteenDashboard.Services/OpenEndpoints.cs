@@ -12,13 +12,13 @@ internal static class OpenEndpoints
     // 按订单编号查原订单，供退款同步时补齐订单资料。
     public const string OrderDetail = "leopen/order/detail/query";
 
-    // 按交易时间分页拉取账户流水，供查询个人充值和餐补到账。
+    // 分页拉取个人充值和餐补流水，包含已退款或已撤销的充值单。
     public const string Recharges = "leopen/account/flow/query";
 
     // 分页拉取人员资料。首次拉全量，后续按时间范围拉取更新。
     public const string Customers = "leopen/customer/query";
 
-    // 按人员编号分批分页查询个人钱包、补贴钱包和红包余额。
+    // 按人员 ID 分批分页查询个人钱包、补贴钱包和红包余额。
     public const string Balances = "leopen/account/balance/query/page";
 
     // 分页拉取消费设备通讯状态，以及设备所属食堂、超市和档口。

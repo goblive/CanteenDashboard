@@ -1,8 +1,8 @@
 <template>
   <div>
-    <button type="button" class="action" @click="open">同步数据</button>
-    <dialog ref="dialog" class="sync-dialog" aria-labelledby="sync-title" @cancel="onCancel">
-      <form @submit.prevent="run">
+    <button type="button" class="action" @click="openSyncDialog">同步数据</button>
+    <dialog ref="dialog" class="sync-dialog" aria-labelledby="sync-title" @cancel="onSyncDialogCancel">
+      <form @submit.prevent="runSelectedSyncModules">
         <h2 id="sync-title">同步数据</h2>
         <!-- 复选框的值是模块 ID，选中的 ID 收集到 selected 数组。 -->
         <fieldset class="sync-modules" :disabled="busy">
@@ -48,7 +48,7 @@ export default {
   },
   methods: {
     // 打开同步弹窗并从后端读取本项目支持的同步模块。
-    async open() {
+    async openSyncDialog() {
       this.selected = []
       this.results = []
       this.error = ''
@@ -60,11 +60,11 @@ export default {
       }
     },
     // 处理中按 Esc 时保留弹窗，便于继续等待结果。
-    onCancel(event) {
+    onSyncDialogCancel(event) {
       if (this.busy) event.preventDefault()
     },
     // 提交本次勾选的模块并展示各模块结果。
-    async run() {
+    async runSelectedSyncModules() {
       // busy 用于阻止重复提交。后端返回前，页面禁用同步操作。
       if (!this.selected.length || this.busy) return
       this.busy = true

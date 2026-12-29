@@ -12,7 +12,7 @@ public class CanteenOrder : BusinessRow
     [Column("ordId", TypeName = "nvarchar(64)", Order = 1)]
     public string OrdId { get; set; } = string.Empty;
 
-    // 消费人员编号，用来关联人员档案。
+    // 消费人员 ID，用来关联人员档案。
     [Column("custId", TypeName = "bigint", Order = 2)]
     public long? CustId { get; set; }
 

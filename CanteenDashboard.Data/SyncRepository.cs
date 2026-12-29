@@ -6,17 +6,17 @@ namespace CanteenDashboard.Data;
 
 public class SyncRepository
 {
-    // 同步仓库使用的 EF Core 上下文，用于查询、跟踪和提交数据库修改。
+    // 查询本地数据，跟踪本次同步涉及的实体变更。
     private readonly DashboardDbContext db;
 
-    // 接收 EF Core 上下文，后续由同一个上下文保存数据和同步进度。
+    // 与 SyncService 共用本次请求的数据库上下文。
     public SyncRepository(DashboardDbContext db)
     {
         this.db = db;
     }
 
     // 按同步模块名读取上次状态，用于决定本轮同步从哪里开始。
-    public CanteenSyncState? FindState(string dataset)
+    public CanteenSyncState? FindSyncState(string dataset)
     {
         var query = from row in db.SyncStates.AsNoTracking()
                     where row.Dataset == dataset
@@ -25,16 +25,16 @@ public class SyncRepository
     }
 
     // 读取正常且未删除的人员 ID，供余额接口分批查人使用。
-    public List<long> CustomerIds()
+    public List<long> QueryActiveCustomerIds()
     {
-        var query = from row in NormalCustomers()
+        var query = from row in QueryActiveCustomers()
                     orderby row.CustId
                     select row.CustId;
         return query.ToList();
     }
 
     // 查询正常且未删除的人员，供余额拉取和回写使用。
-    private IQueryable<CanteenCustomer> NormalCustomers()
+    private IQueryable<CanteenCustomer> QueryActiveCustomers()
     {
         // CustState 为 1 表示正常。
         return from row in db.Customers
@@ -43,7 +43,7 @@ public class SyncRepository
     }
 
     // 根据同步模式合并远端数据。全量快照会处理缺失记录，增量只合并本次返回的记录。
-    public void SaveRows<T, TKey>(List<T> rows, bool replaceSnapshot)
+    public void MergeSyncedRecords<T, TKey>(List<T> rows, bool replaceSnapshot)
         where T : BusinessRow
         where TKey : notnull
     {
@@ -65,7 +65,7 @@ public class SyncRepository
             {
                 if (!incoming.ContainsKey(GetKey<TKey>(keyProperty, saved))) saved.DelFlag = true;
             }
-            ApplyRows(set, incoming, existing, keyProperty);
+            ApplySyncedRecords(set, incoming, existing, keyProperty);
             return;
         }
 
@@ -77,12 +77,12 @@ public class SyncRepository
                         where ids.Contains(EF.Property<TKey>(row, key.Name))
                         select row;
             var existing = query.ToList();
-            ApplyRows(set, batch, existing, keyProperty);
+            ApplySyncedRecords(set, batch, existing, keyProperty);
         }
     }
 
     // 根据主键判断新增或更新，把结果交给 EF Core 跟踪。
-    private void ApplyRows<T, TKey>(DbSet<T> set, IEnumerable<KeyValuePair<TKey, T>> incoming, List<T> existing,
+    private void ApplySyncedRecords<T, TKey>(DbSet<T> set, IEnumerable<KeyValuePair<TKey, T>> incoming, List<T> existing,
         PropertyInfo keyProperty)
         where T : BusinessRow
         where TKey : notnull
@@ -126,9 +126,9 @@ public class SyncRepository
     }
 
     // 将本轮查询得到的钱包余额更新到正常且未删除的人员档案。
-    public void ApplyBalances(Dictionary<long, WalletBalance> balances)
+    public void UpdateWalletBalances(Dictionary<long, WalletBalance> balances)
     {
-        foreach (var customer in NormalCustomers())
+        foreach (var customer in QueryActiveCustomers())
         {
             // 余额接口没有回传该人员时，钱包值记为空。账户状态有新值才更新。
             balances.TryGetValue(customer.CustId, out var balance);
@@ -139,35 +139,28 @@ public class SyncRepository
         }
     }
 
-    // 提交同步数据和成功状态，保存下一次增量所用的时间。
-    public void SaveSuccess(string dataset, DateTime? coveredFrom, DateTime cutoff, DateTime now)
+    // 更新同步成功状态和下次增量同步的起点。
+    public void UpdateSyncSuccess(string dataset, DateTime? coveredFrom, DateTime cutoff, DateTime now)
     {
-        var state = FindOrCreateState(dataset);
+        var state = GetOrAddSyncState(dataset);
         // CoveredFrom 只记录首次覆盖起点，Cutoff 会在每轮成功后向前推进。
         state.CoveredFrom ??= coveredFrom;
         state.Cutoff = cutoff;
         state.LastSuccess = now;
         state.LastAttempt = now;
         state.LastError = null;
-        // 同步数据和进度一起调用 SaveChanges，保存后清除跟踪对象。
-        db.SaveChanges();
-        db.ChangeTracker.Clear();
     }
 
     // 记录本轮同步失败原因，保留上一次成功的同步进度。
-    public void SaveFailure(string dataset, DateTime now, string message)
+    public void UpdateSyncFailure(string dataset, DateTime now, string message)
     {
-        // 先清掉失败同步中尚未提交的对象，避免这些内容和失败状态一起写库。
-        db.ChangeTracker.Clear();
-        var state = FindOrCreateState(dataset);
+        var state = GetOrAddSyncState(dataset);
         state.LastAttempt = now;
         state.LastError = message.Length > 2048 ? message.Substring(0, 2048) : message;
-        db.SaveChanges();
-        db.ChangeTracker.Clear();
     }
 
     // 读取正在跟踪的进度记录，缺少时新建该模块的状态对象。
-    private CanteenSyncState FindOrCreateState(string dataset)
+    private CanteenSyncState GetOrAddSyncState(string dataset)
     {
         var query = from row in db.SyncStates
                     where row.Dataset == dataset
@@ -181,6 +174,6 @@ public class SyncRepository
     }
 }
 
-// 余额同步收到的一条数据。WalletBal 是个人钱包，SubsidyBal 是补贴钱包，RedEnvelope 是红包余额。
+// 余额同步收到的一条数据。CustId 是人员 ID，WalletBal 是个人钱包，SubsidyBal 是补贴钱包，RedEnvelope 是红包余额。
 // 三个余额单位均为分。AccStatus 是账户状态，为空时沿用原状态。
-public record WalletBalance(long? WalletBal, long? SubsidyBal, long? RedEnvelope, int? AccStatus);
+public record WalletBalance(long CustId, long? WalletBal, long? SubsidyBal, long? RedEnvelope, int? AccStatus);

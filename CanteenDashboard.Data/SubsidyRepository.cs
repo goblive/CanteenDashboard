@@ -5,9 +5,9 @@ using Microsoft.EntityFrameworkCore;
 namespace CanteenDashboard.Data;
 
 // 餐补预览和历史列表共用的返回模型，Rate 和 Amount 都以分为单位。
-public class SubsidyRow
+public class SubsidyReconciliationRow
 {
-    // 人员编号，用来关联餐补结果。发给浏览器时用字符串保留 64 位编号精度。
+    // 人员 ID，用来关联餐补结果。发给浏览器时转成字符串，避免 64 位 ID 丢失精度。
     [JsonNumberHandling(JsonNumberHandling.WriteAsString)]
     public long CustId { get; set; }
     // 核对列表中的人员姓名，用于展示和筛选。
@@ -24,7 +24,10 @@ public class SubsidyRow
     public string? OrgFullName { get; set; }
     // 本月去重后的就餐天数。同一天多笔有效订单只计一天。
     public int MealDays { get; set; }
-    // 计算餐补时扣减的请假天数，允许小数。
+    // 预览时返回两种来源，历史只使用确认时保存的实际天数。
+    public decimal? AttendanceLeaveDays { get; set; }
+    public decimal? ManualLeaveDays { get; set; }
+    // 实际用于扣减的天数。两种来源都为空时，金额计算按 0 天处理。
     public decimal? LeaveDays { get; set; }
     // 本次计算采用的日补贴标准，单位为分/天。
     public long? Rate { get; set; }
@@ -33,9 +36,9 @@ public class SubsidyRow
 }
 
 // 餐补标准列表的一行。PsnType 是类别编号，PsnTypeName 是类别名称，Rate 是日标准，单位为分/天。
-public record RateRow(string PsnType, string? PsnTypeName, long? Rate);
+public record SubsidyRateRow(string PsnType, string? PsnTypeName, long? Rate);
 // 保存餐补标准时页面传入的一项。PsnType 指定人员类别，Rate 为空时清除该类别的日标准。
-public record RateInput(string PsnType, long? Rate);
+public record SubsidyRateInput(string PsnType, long? Rate);
 
 public class SubsidyRepository
 {
@@ -52,7 +55,7 @@ public class SubsidyRepository
     }
 
     // 判断订单同步覆盖范围是否包含整个月，用来提示餐补数据是否齐全。
-    public bool CoversMonth(DateTime month)
+    public bool OrdersCoverMonth(DateTime month)
     {
         // 用下月第一天减 1 秒，得到本月最后一秒。
         var last = month.AddMonths(1).AddSeconds(-1);
@@ -63,7 +66,7 @@ public class SubsidyRepository
     }
 
     // 查询可参与餐补核对的人员，排除内置游客。
-    private IQueryable<CanteenCustomer> SubsidyCustomers()
+    private IQueryable<CanteenCustomer> QuerySubsidyCustomers()
     {
         return from row in db.Customers.AsNoTracking()
                where !row.DelFlag && (row.CustState ?? 1) == 1
@@ -72,7 +75,7 @@ public class SubsidyRepository
     }
 
     // 查询指定月份生效的餐补历史，排除旧记录里的内置游客。
-    private IQueryable<CanteenSubsidyHistory> ConfirmedHistory(string month)
+    private IQueryable<CanteenSubsidyHistory> QuerySubsidyHistory(string month)
     {
         return from row in db.SubsidyHistory.AsNoTracking()
                where row.Month == month && !row.DelFlag && row.CustId != CanteenCustomer.BuiltInVisitorCustId
@@ -80,39 +83,69 @@ public class SubsidyRepository
     }
 
     // 读取这个月份最新的确认时间。还没有确认记录时返回空值。
-    public DateTime? LastConfirmedAt(string month)
+    public DateTime? GetSubsidyConfirmedAt(string month)
     {
-        var dates = from row in ConfirmedHistory(month)
+        var dates = from row in QuerySubsidyHistory(month)
                     select (DateTime?)row.ConfirmedAt;
         return dates.Max();
     }
 
-    // 按当前人员和当月订单生成餐补预览。考勤接入前，请假天数使用默认空值。
-    private IQueryable<SubsidyRow> PreviewQuery(DateTime month)
+    // 手工编辑只修改人工值。清空时保留整行，以便沿用当前或后续同步的考勤。
+    public void UpdateManualLeaveDays(string month, long custId, decimal? leaveDays, string login)
+    {
+        if (!QuerySubsidyCustomers().Any(customer => customer.CustId == custId))
+            throw new ArgumentException("该人员已不在核对名单中，请重新查询。");
+
+        var leave = db.SubsidyLeaves.Find(month, custId);
+        if (leave == null)
+        {
+            if (!leaveDays.HasValue) return;
+            leave = new CanteenSubsidyLeave { Month = month, CustId = custId };
+            db.SubsidyLeaves.Add(leave);
+        }
+        leave.ManualLeaveDays = leaveDays;
+        leave.DelFlag = false;
+        leave.InputStaId = login;
+        leave.InputStaName = login;
+    }
+
+    // 预览和确认共用同一查询，就餐天数只从订单统计，请假按人员和月份匹配。
+    private IQueryable<SubsidyReconciliationRow> BuildSubsidyPreview(DateTime month)
     {
         var nextMonth = month.AddMonths(1);
+        var monthKey = month.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
+        var leaves = from row in db.SubsidyLeaves.AsNoTracking()
+                     where row.Month == monthKey && !row.DelFlag
+                     select row;
         // 按人汇总去重后的就餐日期。同一天多笔订单只计一天，类型 2 的超市订单不计入。
-        var mealDays = from order in dashboard.PaidOrders()
+        var mealDays = from order in dashboard.QueryPaidOrders()
                        where order.CustId != null && order.CustId != CanteenCustomer.BuiltInVisitorCustId && order.OrdType != 2
                            && order.OrderDate >= month && order.OrderDate < nextMonth
                        group order.OrderDate by order.CustId into dates
-                       select new MealDayCount { CustId = dates.Key, MealDays = dates.Distinct().Count() };
+                       select new CustomerMealDayCount { CustId = dates.Key, MealDays = dates.Distinct().Count() };
         // 以在用人员档案作为名单，左连接就餐结果，确保零单人员也能进入预览。
-        return from customer in SubsidyCustomers()
+        return from customer in QuerySubsidyCustomers()
                join consumed in mealDays on customer.CustId equals consumed.CustId into days
                from consumed in days.DefaultIfEmpty()
-               select new SubsidyRow
+               join leave in leaves on customer.CustId equals leave.CustId into monthlyLeaves
+               from leave in monthlyLeaves.DefaultIfEmpty()
+               select new SubsidyReconciliationRow
                {
                    CustId = customer.CustId, CustName = customer.CustName, CustNum = customer.CustNum,
                    PsnType = customer.PsnType, PsnTypeName = customer.PsnTypeName,
                    OrgId = customer.OrgId, OrgFullName = customer.OrgFullName,
                    // 未匹配到订单时，就餐天数为 0。
-                   MealDays = consumed.MealDays ?? 0
+                   MealDays = consumed.MealDays ?? 0,
+                   AttendanceLeaveDays = leave.AttendanceLeaveDays,
+                   ManualLeaveDays = leave.ManualLeaveDays,
+                   // 人工填 0 同样优先，只有 null 才使用考勤值。
+                   LeaveDays = leave.ManualLeaveDays ?? leave.AttendanceLeaveDays
                };
     }
 
     // 按组织、姓名或工号筛选餐补结果，并给分页确定排序。
-    private static IOrderedQueryable<SubsidyRow> Filter(IQueryable<SubsidyRow> query, string? keyword, string? orgId)
+    private static IOrderedQueryable<SubsidyReconciliationRow> FilterAndSortSubsidies(
+        IQueryable<SubsidyReconciliationRow> query, string? keyword, string? orgId)
     {
         bool anyOrganization = string.IsNullOrEmpty(orgId);
         bool noKeyword = string.IsNullOrEmpty(keyword);
@@ -125,37 +158,37 @@ public class SubsidyRepository
     }
 
     // 返回仍按当前数据计算的餐补预览页。
-    public PageResult<SubsidyRow> Preview(DateTime month, string? keyword, string? orgId,
+    public PageResult<SubsidyReconciliationRow> PageQuerySubsidyPreview(DateTime month, string? keyword, string? orgId,
         int pageIndex, int pageSize)
     {
-        return Filter(PreviewQuery(month), keyword, orgId).ReadPage(pageIndex, pageSize);
+        return FilterAndSortSubsidies(BuildSubsidyPreview(month), keyword, orgId).PageQuery(pageIndex, pageSize);
     }
 
     // 读取本月预览的全部人员，确认时使用完整名单。
-    public List<SubsidyRow> PreviewAll(DateTime month)
+    public List<SubsidyReconciliationRow> QuerySubsidyPreview(DateTime month)
     {
-        return PreviewQuery(month).ToList();
+        return BuildSubsidyPreview(month).ToList();
     }
 
     // 查询已保存的餐补历史，使用确认时记录的人员信息、标准和金额。
-    public PageResult<SubsidyRow> History(string month, string? keyword, string? orgId,
+    public PageResult<SubsidyReconciliationRow> PageQuerySubsidyHistory(string month, string? keyword, string? orgId,
         int pageIndex, int pageSize)
     {
-        var query = from row in ConfirmedHistory(month)
-                    select new SubsidyRow
+        var query = from row in QuerySubsidyHistory(month)
+                    select new SubsidyReconciliationRow
                     {
                         CustId = row.CustId, CustName = row.CustName, CustNum = row.CustNum,
                         PsnType = row.PsnType, PsnTypeName = row.PsnTypeName, OrgId = row.OrgId,
                         OrgFullName = row.OrgFullName, MealDays = row.MealDays, LeaveDays = row.LeaveDays,
                         Rate = row.Rate, Amount = row.Amount
                     };
-        return Filter(query, keyword, orgId).ReadPage(pageIndex, pageSize);
+        return FilterAndSortSubsidies(query, keyword, orgId).PageQuery(pageIndex, pageSize);
     }
 
     // 从所选月的历史记录中提取组织下拉选项。
-    public List<OrgOption> HistoryOrganizations(string month)
+    public List<OrgOption> QuerySubsidyHistoryOrgs(string month)
     {
-        var query = from row in ConfirmedHistory(month)
+        var query = from row in QuerySubsidyHistory(month)
                     where row.OrgId != null
                     group row.OrgFullName by row.OrgId into names
                     orderby names.Max()
@@ -164,7 +197,7 @@ public class SubsidyRepository
     }
 
     // 读取当前有效的补贴标准，用类别 ID 作为字典键。
-    public Dictionary<string, long> RateValues()
+    public Dictionary<string, long> GetSubsidyRateMap()
     {
         var query = from row in db.SubsidyRates.AsNoTracking()
                     where !row.DelFlag
@@ -178,28 +211,28 @@ public class SubsidyRepository
     }
 
     // 列出在用人员档案中的类别及其当前日补贴标准。
-    public List<RateRow> Rates()
+    public List<SubsidyRateRow> QuerySubsidyRates()
     {
-        var query = from row in SubsidyCustomers()
+        var query = from row in QuerySubsidyCustomers()
                     where row.PsnType != null
                     group row.PsnTypeName by row.PsnType!.Value into names
                     orderby names.Max()
-                    select new CategoryOption(names.Key, names.Max());
+                    select new PersonnelCategoryOption(names.Key, names.Max());
         var categories = query.ToList();
-        var values = RateValues();
-        var result = new List<RateRow>();
+        var values = GetSubsidyRateMap();
+        var result = new List<SubsidyRateRow>();
         foreach (var category in categories)
         {
             // 类别编号转为字符串，用于匹配标准表的主键。未设置标准时返回空值。
             var psnType = category.PsnType.ToString(System.Globalization.CultureInfo.InvariantCulture);
             long? amount = values.TryGetValue(psnType, out var rate) ? rate : null;
-            result.Add(new RateRow(psnType, category.PsnTypeName, amount));
+            result.Add(new SubsidyRateRow(psnType, category.PsnTypeName, amount));
         }
         return result;
     }
 
     // 新增、更新或清除人员类别当前使用的日补贴标准。
-    public void SaveRates(List<RateInput> inputs, string login)
+    public void UpdateSubsidyRates(List<SubsidyRateInput> inputs, string login)
     {
         var saved = new Dictionary<string, CanteenSubsidyRate>();
         foreach (var rate in db.SubsidyRates)
@@ -220,21 +253,20 @@ public class SubsidyRepository
             rate.InputStaId = login;
             rate.InputStaName = login;
         }
-        db.SaveChanges();
     }
 
-    // 用本次确认的结果替换指定月份的历史记录。
-    public void SaveHistory(string month, List<SubsidyRow> rows, string login, DateTime now)
+    // 将指定月份的旧核对结果标记为待删除。
+    public void DeleteSubsidyHistory(string month)
     {
-        using var transaction = db.Database.BeginTransaction(System.Data.IsolationLevel.Serializable);
-
         var previous = from row in db.SubsidyHistory
                        where row.Month == month
                        select row;
         db.SubsidyHistory.RemoveRange(previous);
-        // 执行删除，释放该月旧记录的主键。事务仍保持打开。
-        db.SaveChanges();
+    }
 
+    // 按人员添加本次确认的餐补历史记录。
+    public void AddSubsidyHistory(string month, List<SubsidyReconciliationRow> rows, string login, DateTime now)
+    {
         foreach (var row in rows)
         {
             // 保存本次确认时的人员信息、就餐情况和计算结果。
@@ -258,21 +290,17 @@ public class SubsidyRepository
                 DelFlag = false
             });
         }
-
-        // 新增成功后统一提交删除和新增。发生异常时事务释放会回滚。
-        db.SaveChanges();
-        transaction.Commit();
     }
 
     // 每个人在统计月份内去重后的就餐天数。
-    private class MealDayCount
+    private class CustomerMealDayCount
     {
-        // 按人分组得到的人员编号，用于与人员档案连接。
+        // 按人分组得到的人员 ID，用于关联人员档案。
         public long? CustId { get; set; }
         // 这个人员去重后的就餐天数，左连接无匹配时由预览按 0 天显示。
         public int? MealDays { get; set; }
     }
 
     // 从在用人员档案汇总的类别选项。PsnType 是类别编号，PsnTypeName 是类别名称。
-    private record CategoryOption(int PsnType, string? PsnTypeName);
+    private record PersonnelCategoryOption(int PsnType, string? PsnTypeName);
 }

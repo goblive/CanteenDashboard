@@ -6,7 +6,7 @@
     <div class="layout">
       <aside class="sidebar">
         <nav aria-label="看板导航">
-          <button v-for="page in pages" :key="page.id" :aria-current="area===page.id?'page':null" @click="open(page.id)">{{page.label}}</button>
+          <button v-for="page in pages" :key="page.id" :aria-current="area===page.id?'page':null" @click="openDashboard(page.id)">{{page.label}}</button>
         </nav>
       </aside>
       <main>
@@ -14,7 +14,7 @@
           <h1>{{pageTitle}}</h1>
           <div class="heading-actions">
             <!-- 手动同步返回后触发刷新，本地入库时间也跟着更新。 -->
-            <manual-sync v-if="area==='manager'" @synced="refresh"/>
+            <manual-sync v-if="area==='manager'" @synced="refreshDashboardStatus"/>
             <span class="snapshot">本地入库 {{lastSync}}</span>
           </div>
         </div>
@@ -103,17 +103,17 @@ export default {
   },
   // Vue 创建根组件后，先读取当前日期和同步进度。
   created() {
-    this.refresh()
+    this.refreshDashboardStatus()
   },
   methods: {
     // 切换左侧导航，并重新读取新页面所需的公共信息。
-    async open(area) {
+    async openDashboard(area) {
       if (this.area === area) return
       this.area = area
-      await this.refresh()
+      await this.refreshDashboardStatus()
     },
     // 请求后端公共信息，并增加版本号通知已打开的管理者看板重新加载。
-    async refresh() {
+    async refreshDashboardStatus() {
       this.error = ''
       try {
         this.meta = await post('dashboard/query-dashboard-status')

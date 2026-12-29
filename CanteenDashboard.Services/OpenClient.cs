@@ -26,20 +26,20 @@ public sealed class OpenClient
         secret = config["Open:Secret"] ?? throw new InvalidOperationException("缺少 Open 密钥。");
     }
     // 请求一次 Open 接口。短暂网络错误时等待后重试一次。
-    public JsonElement Query(string path, Dictionary<string, object?> parameters)
+    public JsonElement QueryOpenApiWithRetry(string path, Dictionary<string, object?> parameters)
     {
         try
         {
-            return QueryOnce(path, parameters);
+            return QueryOpenApiOnce(path, parameters);
         }
-        catch (Exception error) when (IsTransient(error))
+        catch (Exception error) when (IsRetryableOpenError(error))
         {
             Thread.Sleep(TimeSpan.FromSeconds(1));
-            return QueryOnce(path, parameters);
+            return QueryOpenApiOnce(path, parameters);
         }
     }
     // 判断异常是否适合重试，例如超时、限流或服务暂时不可用。
-    private static bool IsTransient(Exception error)
+    private static bool IsRetryableOpenError(Exception error)
     {
         if (error is JsonException || error is OperationCanceledException) return true;
         if (error is not HttpRequestException http) return false;
@@ -49,7 +49,7 @@ public sealed class OpenClient
         return statusCode == 408 || statusCode == 429 || statusCode >= 500;
     }
     // 按 Open 协议生成签名，发起请求并提取响应中的 data。
-    private JsonElement QueryOnce(string path, Dictionary<string, object?> parameters)
+    private JsonElement QueryOpenApiOnce(string path, Dictionary<string, object?> parameters)
     {
         // 业务参数先按字段名排序，签名和实际发送的 content 就会使用相同的数据。
         var sorted = new SortedDictionary<string, JsonElement>(StringComparer.Ordinal);
@@ -85,29 +85,36 @@ public sealed class OpenClient
         // 复制 data 后再返回，离开方法时原始 JSON 文档会释放。
         return root.GetProperty("data").Clone();
     }
-    // 逐页读取 Open 列表，把每一条数据交给调用方处理。
-    public IEnumerable<JsonElement> Pages(string path, string listName, Dictionary<string, object?> filter)
+    // 逐页拉取数据。每页用 map 将 JSON 转成业务对象，全部拉完后返回列表。
+    public List<T> ReadAllOpenPages<T>(string path, string listName, Dictionary<string, object?> filter, Func<JsonElement, T> map)
     {
-        long received = 0;
+        var result = new List<T>();
         long? expected = null;
         for (int page = 1; ; page++)
         {
+            // 保留业务筛选条件，只更新当前页码和每页条数。
             filter["pageNum"] = page;
             filter["pageSize"] = PageSize;
-            var data = Query(path, filter);
+            var data = QueryOpenApiWithRetry(path, filter);
             var rows = data.GetProperty(listName);
+
             // 检查各页总数是否一致，避免源端数据变化时把不完整的批次当成成功。
             var total = data.RequiredLong("count");
             if (expected.HasValue && total != expected.Value) throw new InvalidDataException(path + " 分页总数已发生变化，本批次需重试");
             expected = total;
             if (rows.ValueKind != JsonValueKind.Array || total < 0) throw new InvalidDataException(path + " 分页结构异常");
+
+            // 已收条数加本页条数不能超过总数，未收齐时也不能出现空页。
             int length = rows.GetArrayLength();
-            if (received + length > total || (length == 0 && received < total)) throw new InvalidDataException(path + " 分页行数与总数不一致");
-            // yield return 每次交出一条数据，调用方用 foreach 就能逐条接收。
-            foreach (var row in rows.EnumerateArray()) yield return row;
-            received += length;
-            if (received >= total) break;
+            if (result.Count + length > total || (length == 0 && result.Count < total)) throw new InvalidDataException(path + " 分页行数与总数不一致");
+
+            // 例如同步订单时，map 就是 OpenMapper.MapConsumptionOrder，列表里只保存转换后的订单。
+            foreach (var row in rows.EnumerateArray()) result.Add(map(row));
+
+            // 收齐后结束循环。总数为 0 时，第一页就会结束。
+            if (result.Count == total) break;
         }
+        return result;
     }
 }
 // 为读取 Open 的 JSON 字段提供统一的字段校验方法。

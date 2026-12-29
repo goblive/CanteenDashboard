@@ -7,7 +7,7 @@
         <tr v-for="(row,i) in rows" :key="i">
           <td v-for="c in columns" :key="c.key" :class="{number:c.money || c.numeric, dishes:c.key==='detailList', organization:c.key==='orgFullName'}">
             <span v-if="c.key==='communicationStatus'" :class="['status',row.communicationStatus==='在线'?'online':row.communicationStatus==='离线'?'offline':'unknown']">{{row.communicationStatus}}</span>
-            <template v-else>{{format(row[c.key],c)}}</template>
+            <slot v-else :name="c.key" :row="row">{{format(row[c.key],c)}}</slot>
           </td>
         </tr>
         <tr v-if="!rows.length"><td class="empty" :colspan="columns.length">当前筛选条件下暂无记录</td></tr>
@@ -35,6 +35,12 @@ export default {
       if (column.format === 'tradeType') {
         if (value === 1) return '个人充值'
         if (value === 2) return '餐补到账'
+        return column.emptyText
+      }
+      // B 网用同一个状态码表示充值退款和撤销。
+      if (column.format === 'rechargeState') {
+        if (value === 2) return '成功'
+        if (value === 3) return '已撤销'
         return column.emptyText
       }
       if (value == null || value === '') return column.emptyText
